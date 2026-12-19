@@ -6,7 +6,7 @@
 
 ## 安装
 
-把项目根目录的 `WiFi医生-安装包.apk` 传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。
+从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.4.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。安装包只作为 GitHub Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
 
 装好 3.4 及之后的版本不用再手动传 APK：App 会在启动时检查新版本，首页出现「发现新版本」横幅后点「立即更新」即可；也可以随时点首页底部的「检查更新」。
 
@@ -28,9 +28,9 @@
 >
 > 3.4 增加自动更新与 CI 自动发布：
 > - **应用内自动更新**：启动 1.5 秒后后台检查一次新版本（6 小时内最多自动查一次，失败静默）；有新版本时首页出现橙色横幅，点开可看更新说明、安装包大小，一键下载并调起系统安装器覆盖安装。点「稍后」会记住该版本，不再反复自动提醒；首页底部「检查更新」可随时手动检查并显示当前版本。
-> - **多源检查与下载**：依次尝试 GitHub raw 的 `version.json`、jsDelivr 的 3 个 CDN 节点、GitHub Releases API，任一可用即可；APK 也按 Release 直链 → raw → jsDelivr 依次重试。下载后校验文件大小、包名、versionCode 与签名，签名不一致会明确提示（需先卸载旧版）。
-> - **CI 自动发布**：推送到 `main` 即由 GitHub Actions 编译 Release APK、创建/更新 GitHub Release（tag `v<版本>`）、上传 APK，并把 `version.json`、`wifi-doctor.apk`、`WiFi医生-安装包.apk` 回写到仓库（带 `[skip ci]`，不会循环触发）。
-> - **统一签名**：本地与 CI 共用仓库内 `signing/wifidoctor.keystore`（原 debug keystore），因此 CI 构建的 APK 能直接覆盖安装手机上的旧版本，诊断报告和 mesh 节点标记都会保留。
+> - **多源检查与下载**：依次尝试 GitHub raw 的 `version.json`、jsDelivr 的 3 个 CDN 节点、GitHub Releases API，任一可用即可；APK 从 GitHub Release 直链下载（下载失败时可点「用浏览器下载」打开发布页）。下载后校验文件大小、包名、versionCode 与签名，签名不一致会明确提示（需先卸载旧版）。
+> - **CI 自动发布**：推送到 `main` 即由 GitHub Actions 编译 Release APK、创建/更新 GitHub Release（tag `v<版本>`）、上传 APK 作为 Release 附件，只把 `version.json` 回写到仓库（带 `[skip ci]`，不会循环触发）。
+> - **统一签名**：本地用 `~/.android/debug.keystore`（或 `signing/wifidoctor.keystore`），CI 从 Actions Secret `WD_KEYSTORE_BASE64` 还原同一把 debug key，因此 CI 构建的 APK 能直接覆盖安装手机上的旧版本，诊断报告和 mesh 节点标记都会保留。签名文件已从仓库移除并加入 `.gitignore`。
 
 ## 怎么用（三步）
 
@@ -120,8 +120,7 @@
 - `design/ui-redesign.html`：3.0 界面设计提案（设计策略、可交互原型、五个界面状态、设计系统、图标规范、落地对照）
 - `version.json`：自动更新清单（versionCode、versionName、更新说明、APK 地址列表、大小、SHA-256），由 `scripts/update_manifest.py` 生成
 - `scripts/update_manifest.py`：发版脚本，读取 Gradle 版本号，写入 `version.json` 并可同时生成 Release 说明
-- `signing/wifidoctor.keystore`：本地与 CI 共用的签名（原 Android debug keystore，密码 `android`），保证 CI 产物可覆盖安装
-- `analyzer.html` 是 1.0 版漫游分析的网页工具，新版本用不到，可忽略或删除。
+- 签名文件不进仓库：本地用 `~/.android/debug.keystore`（或保留在本地 `signing/wifidoctor.keystore`，已被 `.gitignore` 忽略），CI 用仓库 Actions Secret `WD_KEYSTORE_BASE64`（该 keystore 的 base64）还原，两处是同一把 key，保证 CI 产物可覆盖安装
 
 ## 自己重新编译（可选）
 
@@ -139,4 +138,4 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 & "C:\bin\wd_build\gradle-8.7\bin\gradle.bat" assembleDebug --no-daemon
 ```
 
-产物在 `app/build/outputs/apk/debug/app-debug.apk`。仓库也保留了 GitHub Actions 配置（`.github/workflows/build-apk.yml`）可用于云端构建。
+产物在 `app/build/outputs/apk/debug/app-debug.apk`。仓库也保留了 GitHub Actions 配置（`.github/workflows/build-apk.yml`）可用于云端构建；首次使用前需在 GitHub 仓库 Settings → Secrets and variables → Actions 添加 `WD_KEYSTORE_BASE64`（签名 keystore 的 base64，单行）。

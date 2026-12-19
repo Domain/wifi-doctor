@@ -6,7 +6,8 @@
 
 - 版本号从 app/build.gradle.kts 的 versionCode / versionName 读取；
 - notes 默认沿用现有 version.json 里的 notes（发版前先改 notes 再构建）；
-- apkUrls 依次为 GitHub Release 直链 + raw / jsDelivr 镜像，App 会按顺序重试。
+- apkUrls 只包含 GitHub Release 直链（安装包不再提交到 git 仓库，仅作为 Release 附件发布），
+  App 下载失败时会提示用浏览器打开发布页。
 """
 import argparse
 import datetime
@@ -66,10 +67,6 @@ def main():
         "size": size,
         "apkUrls": [
             f"https://github.com/{repo}/releases/download/v{vn}/wifi-doctor-{vn}.apk",
-            f"https://raw.githubusercontent.com/{repo}/main/wifi-doctor.apk",
-            f"https://cdn.jsdelivr.net/gh/{repo}@main/wifi-doctor.apk",
-            f"https://fastly.jsdelivr.net/gh/{repo}@main/wifi-doctor.apk",
-            f"https://gcore.jsdelivr.net/gh/{repo}@main/wifi-doctor.apk",
         ],
         "pageUrl": f"https://github.com/{repo}/releases",
     })

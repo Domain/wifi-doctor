@@ -2,15 +2,11 @@
   "versionCode": 8,
   "versionName": "3.4",
   "publishedAt": "2026-12-19",
-  "notes": "1. 新增自动更新：启动后自动检查新版本，首页出现提示，一键下载并覆盖安装（诊断报告和 mesh 节点标记都会保留）。\n2. 首页底部新增「检查更新」，可随时手动检查当前版本、更新说明与安装包大小。\n3. 更新安装包提供 GitHub Release 直链和国内可用的镜像，下载后自动校验版本与签名，签名不一致会明确提示。\n4. CI 推送代码后自动编译 Release APK、创建 GitHub Release 并回写版本清单与本仓库安装包。",
+  "notes": "1. 新增自动更新：启动后自动检查新版本，首页出现提示，一键下载并覆盖安装（诊断报告和 mesh 节点标记都会保留）。\n2. 首页底部新增「检查更新」，可随时手动检查当前版本、更新说明与安装包大小。\n3. 更新安装包从 GitHub Release 下载，下载后自动校验版本与签名，签名不一致会明确提示。\n4. CI 推送代码后自动编译 Release APK、创建 GitHub Release 并回写版本清单。",
   "sha256": "ba972b04d026b3dda89a2c96421f90b2351a7ef12fd83a5c26077f3ecf10cc09",
   "size": 732069,
   "apkUrls": [
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.4/wifi-doctor-3.4.apk",
-    "https://raw.githubusercontent.com/Domain/wifi-doctor/main/wifi-doctor.apk",
-    "https://cdn.jsdelivr.net/gh/Domain/wifi-doctor@main/wifi-doctor.apk",
-    "https://fastly.jsdelivr.net/gh/Domain/wifi-doctor@main/wifi-doctor.apk",
-    "https://gcore.jsdelivr.net/gh/Domain/wifi-doctor@main/wifi-doctor.apk"
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.4/wifi-doctor-3.4.apk"
   ],
   "pageUrl": "https://github.com/Domain/wifi-doctor/releases"
 }

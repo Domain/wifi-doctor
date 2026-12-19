@@ -1,18 +1,19 @@
 name: 构建并发布 WiFi 医生
 
 # 推送到 main/master 时自动构建 Release APK、创建 GitHub Release、回写 version.json；
-# 也可以手动触发。回写提交只改 version.json 和 APK（都在 paths-ignore 里，且带 [skip ci]），不会再触发构建。
+# 也可以手动触发。APK 只作为 Release 附件和 Actions artifact 发布，不提交到 git 仓库，
+# 回写提交只改 version.json（在 paths-ignore 里，且带 [skip ci]），不会触发构建。
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths-ignore:
       - 'version.json'
-      - 'wifi-doctor.apk'
-      - 'WiFi医生-安装包.apk'
       - 'README.md'
       - 'design/**'
       - '.workbuddy/**'
+      - '*.apk'
+      - 'signing/**'
 
 permissions:
   contents: write
@@ -56,6 +57,18 @@ jobs:
           echo "TAG=v$VN" >> "$GITHUB_ENV"
           echo "本次构建：v$VN (versionCode $VC)"
 
+      - name: 还原签名密钥
+        env:
+          KEYSTORE_B64: ${{ secrets.WD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::缺少 Actions Secret：WD_KEYSTORE_BASE64（签名 keystore 的 base64）。请在 GitHub 仓库 Settings → Secrets and variables → Actions 中添加后重跑本工作流。"
+            exit 1
+          fi
+          mkdir -p signing
+          printf '%s' "$KEYSTORE_B64" | base64 -d > signing/wifidoctor.keystore
+          ls -l signing/wifidoctor.keystore
+
       - name: 编译 Release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
@@ -65,9 +78,7 @@ jobs:
           test -f "$APK" || { echo "::error::没有找到 release APK"; ls -R app/build/outputs/apk || true; exit 1; }
           mkdir -p dist
           cp "$APK" "dist/wifi-doctor-${VERSION_NAME}.apk"
-          cp "$APK" wifi-doctor.apk
-          cp "$APK" "WiFi医生-安装包.apk"
-          ls -l dist "WiFi医生-安装包.apk" wifi-doctor.apk
+          ls -l dist
 
       - name: 生成版本清单与发布说明
         run: |
@@ -87,12 +98,12 @@ jobs:
               --target "$GITHUB_SHA"
           fi
 
-      - name: 回写版本清单与仓库安装包
+      - name: 回写版本清单
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config core.quotepath false
-          git add version.json wifi-doctor.apk "WiFi医生-安装包.apk"
+          git add version.json
           if git diff --cached --quiet; then
             echo "没有需要提交的变更"
           else

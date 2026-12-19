@@ -16,3 +16,10 @@ app/build/
 # CI 构建产物目录（不提交）
 dist/
 release-notes.md
+
+# 安装包只作为 GitHub Release 附件发布，不进 git 仓库
+*.apk
+
+# 签名文件不进仓库：本地保留在 signing/ 下或 ~/.android/debug.keystore；
+# CI 构建前从 Actions Secret（WD_KEYSTORE_BASE64）还原到 signing/wifidoctor.keystore
+signing/
