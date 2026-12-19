@@ -1507,6 +1507,14 @@ class MainActivity : Activity() {
             append(" · 当前干扰分 ${fmtScore(env.currentScore)}")
         }
         card.addView(tv(info, 11.5f, Palette.INK3).apply { setPadding(0, dp(8), 0, 0) })
+        if (env.sameApSsids.isNotEmpty()) {
+            card.addView(
+                tv(
+                    "同一路由器的其它 SSID：${env.sameApSsids.joinToString("、")}（共享该信道，不算干扰）",
+                    11.5f, Palette.INK3
+                ).apply { setPadding(0, dp(4), 0, 0) }
+            )
+        }
 
         val div = View(this).apply { setBackgroundColor(Palette.LINE) }
         card.addView(div, lp(h = dp(1), top = 12, bottom = 10))
@@ -1744,6 +1752,7 @@ class MainActivity : Activity() {
                 )
             }
         })
+        o.put("sameApSsids", JSONArray().also { arr -> e.sameApSsids.forEach { arr.put(it) } })
         return o
     }
 
@@ -1763,6 +1772,8 @@ class MainActivity : Activity() {
                 )
             }
         }
+        val ownSsids = ArrayList<String>()
+        o.optJSONArray("sameApSsids")?.let { a -> for (i in 0 until a.length()) ownSsids.add(a.optString(i)) }
         return ChannelAdvisor.BandPlan(
             band = o.optString("band"),
             channel = o.optInt("channel"),
@@ -1783,7 +1794,8 @@ class MainActivity : Activity() {
             recommendDfs = o.optBoolean("recommendDfs", false),
             recommendScore = o.optDouble("recommendScore", 0.0),
             recommendNote = o.optString("recommendNote"),
-            currentOk = o.optBoolean("currentOk", true)
+            currentOk = o.optBoolean("currentOk", true),
+            sameApSsids = ownSsids
         )
     }
 

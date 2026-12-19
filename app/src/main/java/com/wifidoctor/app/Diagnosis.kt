@@ -135,8 +135,13 @@ object Diagnosis {
         val gatewayOutage = monEvents.any { it.gatewayDown }
 
         // 周边同频 / 重叠信道统计：2.4G 的 40MHz 频宽会占用 1–5 共 5 个信道，邻居在相邻信道也会互相干扰
+        // 同一台路由器的其它 SSID（如 Deer_5G 与 Deer_IoT_5G）共用同一套射频和信道，属于自己，不算周边干扰
         val bandAps = if (conn.channel > 0) {
-            s.aps.filter { it.band == conn.band && it.bssid != conn.bssid && it.rssi >= -78 }
+            s.aps.filter {
+                it.band == conn.band && it.rssi >= -78 &&
+                    !it.bssid.equals(conn.bssid, ignoreCase = true) &&
+                    !ChannelAdvisor.samePhysicalAp(it.bssid, conn.bssid)
+            }
         } else emptyList()
         val sameChannelAps = if (conn.channel > 0) bandAps.filter { it.channel == conn.channel } else emptyList()
         val overlap24Aps = if (is24 && conn.channel > 0) {
@@ -1180,6 +1185,9 @@ object Diagnosis {
             sb.append("  当前信道干扰：同信道 ${e.sameCount} 个，重叠信道 ${e.overlapCount} 个")
             if (e.strongestRssi != 0) sb.append("，最强 ${e.strongestRssi}dBm")
             sb.append("，当前干扰分 ${String.format(Locale.US, "%.1f", e.currentScore)}\n")
+            if (e.sameApSsids.isNotEmpty()) {
+                sb.append("  同一路由器的其它 SSID：${e.sameApSsids.joinToString("、")}（共享该信道，不计入干扰）\n")
+            }
             if (e.interferers.isEmpty()) {
                 sb.append("  当前信道未扫到明显干扰源\n")
             } else {

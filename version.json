@@ -1,12 +1,12 @@
 {
-  "versionCode": 9,
-  "versionName": "3.5",
+  "versionCode": 10,
+  "versionName": "3.6",
   "publishedAt": "2026-12-19",
-  "notes": "1. 新增「信道环境」卡片：列出当前信道上每个干扰源的名称、信号、信道、频宽、标准与占用带宽比例，首页连接卡同步显示干扰数量。\n2. 新增信道推荐：按信号强度 × 重叠比例给 2.4G（1/6/11）和 5G 各 80MHz 频段打分，并规避 DFS 雷达信道，调整建议直接给出推荐信道。\n3. 新增 5G 专项诊断：DFS 雷达信道提醒、5G 频宽只有 20/40MHz、信号好但协商速率偏低。\n4. 新增 Wi-Fi 安全检测：开放网络、WEP/TKIP 等弱加密提醒及修改步骤。\n5. 新增网络环境诊断：VPN / HTTP 代理、MTU 偏小、IPv6 分配但连接失败、DNS 劫持检测。\n6. 完整报告与本次测量数据同步列出全部干扰源、加密方式、MTU、IPv6 地址和各项检测结果。",
-  "sha256": "4433dc3f06d3990875946cfc401a18f3665c5ca05a0d23f1683d91366d47e250",
-  "size": 751305,
+  "notes": "1. 修复同一台路由器广播多个 SSID（如 Deer_5G 与 Deer_IoT_5G）被误判为「5G 同信道干扰」的问题：同一物理 AP 的其它 SSID 共享射频与信道，不再计入干扰源、干扰数量与干扰分。\n2. 信道评分与推荐信道同步排除自家路由器的其它 SSID，不再被自家强信号带偏。\n3. 信道环境卡片、文本报告与保存的数据会单独注明「同一路由器的其它 SSID：…（共享该信道，不算干扰）」。",
   "apkUrls": [
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.5/wifi-doctor-3.5.apk"
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.6/wifi-doctor-3.6.apk"
   ],
-  "pageUrl": "https://github.com/Domain/wifi-doctor/releases"
+  "pageUrl": "https://github.com/Domain/wifi-doctor/releases",
+  "sha256": "3e26e05412e877d54d3f5350e67adc413f7a13c5d73fee7de97aee3498d5cb85",
+  "size": 752405
 }
