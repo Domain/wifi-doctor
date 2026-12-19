@@ -1,13 +1,24 @@
-name: 构建 WiFi 医生 APK
+name: 构建并发布 WiFi 医生
 
-# 手动触发，或推送代码到 main/master 时自动触发
+# 推送到 main/master 时自动构建 Release APK、创建 GitHub Release、回写 version.json；
+# 也可以手动触发。回写提交只改 version.json 和 APK（都在 paths-ignore 里，且带 [skip ci]），不会再触发构建。
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
+    paths-ignore:
+      - 'version.json'
+      - 'wifi-doctor.apk'
+      - 'WiFi医生-安装包.apk'
+      - 'README.md'
+      - 'design/**'
+      - '.workbuddy/**'
+
+permissions:
+  contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -19,27 +30,80 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 安装 Android SDK
-        uses: android-actions/setup-android@v3
+      - name: 准备 Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1 || true)
+          if [ -n "$SDKM" ]; then
+            yes | "$SDKM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+            "$SDKM" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0" >/dev/null || true
+          fi
+          test -d "$SDK/platforms/android-34" || { echo "::error::Android SDK 缺少 platforms;android-34"; exit 1; }
+          test -d "$SDK/build-tools/34.0.0" || { echo "::error::Android SDK 缺少 build-tools;34.0.0"; exit 1; }
 
-      - name: 安装编译所需的 SDK 组件
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
-
-      - name: 安装 Gradle 并生成 Wrapper
+      - name: 安装 Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: 生成 Gradle Wrapper
-        run: gradle wrapper --gradle-version 8.7 --distribution-type bin
+      - name: 读取版本号
+        run: |
+          read VC VN <<< "$(python3 -c "import re; t=open('app/build.gradle.kts',encoding='utf-8').read(); print(re.search(r'versionCode\s*=\s*(\d+)',t).group(1), re.search(r'versionName\s*=\s*\"([^\"]+)\"',t).group(1))")"
+          echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VN" >> "$GITHUB_ENV"
+          echo "TAG=v$VN" >> "$GITHUB_ENV"
+          echo "本次构建：v$VN (versionCode $VC)"
 
-      - name: 编译 APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: 编译 Release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: 上传 APK
+      - name: 整理产物
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::没有找到 release APK"; ls -R app/build/outputs/apk || true; exit 1; }
+          mkdir -p dist
+          cp "$APK" "dist/wifi-doctor-${VERSION_NAME}.apk"
+          cp "$APK" wifi-doctor.apk
+          cp "$APK" "WiFi医生-安装包.apk"
+          ls -l dist "WiFi医生-安装包.apk" wifi-doctor.apk
+
+      - name: 生成版本清单与发布说明
+        run: |
+          python3 scripts/update_manifest.py "dist/wifi-doctor-${VERSION_NAME}.apk" --release-notes release-notes.md
+
+      - name: 创建或更新 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "WiFi 医生 $VERSION_NAME" --notes-file release-notes.md
+            gh release upload "$TAG" "dist/wifi-doctor-${VERSION_NAME}.apk" --clobber
+          else
+            gh release create "$TAG" "dist/wifi-doctor-${VERSION_NAME}.apk" \
+              --title "WiFi 医生 $VERSION_NAME" \
+              --notes-file release-notes.md \
+              --target "$GITHUB_SHA"
+          fi
+
+      - name: 回写版本清单与仓库安装包
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.quotepath false
+          git add version.json wifi-doctor.apk "WiFi医生-安装包.apk"
+          if git diff --cached --quiet; then
+            echo "没有需要提交的变更"
+          else
+            git commit -m "chore: 发布 WiFi 医生 ${VERSION_NAME} [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: WiFi医生-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Wi-Fi-Doctor-${{ env.VERSION_NAME }}
+          path: dist/wifi-doctor-${{ env.VERSION_NAME }}.apk
           if-no-files-found: error
           retention-days: 30

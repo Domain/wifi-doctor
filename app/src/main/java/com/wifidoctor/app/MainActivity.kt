@@ -24,11 +24,13 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,12 +51,26 @@ class MainActivity : Activity() {
     private lateinit var lastCard: LinearLayout
     private lateinit var scanCard: LinearLayout
     private lateinit var reportContainer: LinearLayout
+    private lateinit var updateBanner: LinearLayout
+    private lateinit var updateEntry: LinearLayout
 
     private var heroKey = ""
     private val busy = AtomicBoolean(false)
     private val cancelFlag = AtomicBoolean(false)
     private var monitoring = false
     private var lastReport: Diagnosis.Report? = null
+
+    // 自动更新
+    private var tvUpdateSub: TextView? = null
+    private var tvBannerTitle: TextView? = null
+    private var pendingUpdate: Updater.UpdateInfo? = null
+    private var pendingInstallApk: File? = null
+    private val updateChecking = AtomicBoolean(false)
+    private val updateDownloading = AtomicBoolean(false)
+    @Volatile
+    private var activeDownloadCancel: AtomicBoolean? = null
+    private var updateDialog: AlertDialog? = null
+    private val autoUpdateTask = Runnable { autoCheckUpdate() }
 
     // 诊断中 / 监测中的动态控件
     private var ringProgress: RingProgressView? = null
@@ -84,10 +100,31 @@ class MainActivity : Activity() {
         handler.post(statusTask)
         lastReport = loadSavedReport()
         lastReport?.let { showLastCard(it) }
+        // 启动后静默检查一次更新（成功且是新版时才在首页显示提示）
+        handler.postDelayed(autoUpdateTask, 1500L)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从「允许安装未知应用」设置页返回后继续安装
+        val apk = pendingInstallApk ?: return
+        if (!apk.exists()) {
+            pendingInstallApk = null
+            return
+        }
+        if (Updater.canInstall(this)) {
+            pendingInstallApk = null
+            handler.postDelayed({
+                if (!isFinishing && !isDestroyed) Updater.install(this, apk)
+            }, 300L)
+        }
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(statusTask)
+        handler.removeCallbacks(autoUpdateTask)
+        activeDownloadCancel?.set(true)
+        updateDialog?.dismiss()
         cancelFlag.set(true)
         super.onDestroy()
     }
@@ -223,6 +260,9 @@ class MainActivity : Activity() {
         heroCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(heroCard, lp(top = 8))
 
+        updateBanner = buildUpdateBanner()
+        content.addView(updateBanner, lp(top = 10))
+
         ctaBtn = buildCta()
         content.addView(ctaBtn, lp(h = dp(68), top = 14))
 
@@ -244,6 +284,9 @@ class MainActivity : Activity() {
 
         reportContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(reportContainer, lp(top = 16))
+
+        updateEntry = buildUpdateEntry()
+        content.addView(updateEntry, lp(top = 18))
 
         val foot = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1720,9 +1763,384 @@ class MainActivity : Activity() {
                     "3. 看结果：最上面是结论和「分层体检」，一眼看出是哪一层（手机↔路由 / 路由↔外网 / 网页连接 / 域名解析）有问题；下面「照着做」按 1、2、3 做，每条都写了在哪改、怎么改、为什么。改完再点一次诊断对比。\n\n" +
                     "4. 如果问题只是偶尔出现，点「连续监测 3 分钟」：站在问题位置正常用手机，结束后会告诉你断了几次、断在哪一层；期间手机在 mesh 节点之间切换也会被记录下来。\n\n" +
                     "5. 想知道自己连的是哪个 mesh 节点：看首页绿色连接卡片里的「节点」一行，点进去选定「主路由 BE6500Pro」或「次卧 AX3000T」。同一个节点的 2.4G 和 5G 是两个接入点，各标记一次即可，之后会自动显示。\n\n" +
-                    "权限说明：读取 Wi-Fi 名称和扫描周边需要定位权限，这是 Android 的规定。所有探测都在本机完成，不上传任何数据。"
+                    "6. 自动更新：每次启动会在后台检查一次新版本，有新版本时首页会出现提示，点「立即更新」下载并覆盖安装（诊断报告和 mesh 节点标记都会保留）。也可以随时点首页底部的「检查更新」手动检查。\n\n" +
+                    "权限说明：读取 Wi-Fi 名称和扫描周边需要定位权限，这是 Android 的规定；自动更新需要「安装未知应用」权限。所有探测都在本机完成，不上传任何数据。"
             )
             .setPositiveButton("知道了", null)
             .show()
+    }
+
+    // ---------- 自动更新 ----------
+
+    private fun buildUpdateBanner(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(12), dp(12))
+            background = pressable(
+                rounded(Palette.WARN_SOFT, 18f, blend(Palette.WARN, 0.28f), 1f),
+                18f,
+                blend(Palette.WARN, 0.12f)
+            )
+            isClickable = true
+            visibility = View.GONE
+            contentDescription = "发现新版本"
+            setOnClickListener { pendingUpdate?.let { showUpdateDialog(it) } }
+        }
+        card.addView(iconBadge(R.drawable.ic_download, 38, blend(Palette.WARN, 0.16f), Palette.WARN_INK, 19))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tvBannerTitle = tv("发现新版本", 14.5f, Palette.WARN_INK, bold = true)
+        col.addView(tvBannerTitle)
+        col.addView(
+            tv("点此查看更新说明并安装", 11.5f, Palette.WARN_INK)
+                .apply { setPadding(0, dp(3), 0, 0) }
+        )
+        card.addView(col, lp(0, WRAP_CONTENT, left = 12, weight = 1f))
+        val chev = ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(Palette.WARN_INK)
+        }
+        card.addView(chev, LinearLayout.LayoutParams(dp(17), dp(17)))
+        return card
+    }
+
+    private fun buildUpdateEntry(): LinearLayout {
+        val v = Updater.localVersion(this)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            background = pressable(
+                rounded(Color.WHITE, 16f, Palette.LINE, 1f),
+                16f,
+                blend(Palette.PRIMARY, 0.06f)
+            )
+            isClickable = true
+            contentDescription = "检查更新"
+            setOnClickListener { checkUpdateManual() }
+        }
+        row.addView(iconBadge(R.drawable.ic_download, 32, Palette.PRIMARY_SOFT, Palette.PRIMARY, 16))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(tv("检查更新", 13.5f, Palette.INK, medium = true))
+        tvUpdateSub = tv("当前版本 ${v.name}", 11f, Palette.INK2).apply { setPadding(0, dp(2), 0, 0) }
+        col.addView(tvUpdateSub)
+        row.addView(col, lp(0, WRAP_CONTENT, left = 10, weight = 1f))
+        val chev = ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(Palette.INK3)
+        }
+        row.addView(chev, LinearLayout.LayoutParams(dp(16), dp(16)))
+        return row
+    }
+
+    private fun showUpdateBanner(info: Updater.UpdateInfo) {
+        pendingUpdate = info
+        tvBannerTitle?.text = "发现新版本 ${info.versionName}"
+        updateBanner.visibility = View.VISIBLE
+    }
+
+    private fun hideUpdateBanner() {
+        updateBanner.visibility = View.GONE
+    }
+
+    /** 启动时静默检查：6 小时内只自动查一次；失败不打扰用户 */
+    private fun autoCheckUpdate() {
+        if (isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("wifi_doctor", Context.MODE_PRIVATE)
+        val last = prefs.getLong("update_last_check", 0L)
+        if (System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return
+        if (!updateChecking.compareAndSet(false, true)) return
+
+        Thread {
+            val res = Updater.check(this)
+            handler.post {
+                updateChecking.set(false)
+                if (isFinishing || isDestroyed) return@post
+                when (res) {
+                    is Updater.CheckResult.Available -> {
+                        prefs.edit().putLong("update_last_check", System.currentTimeMillis()).apply()
+                        val ignored = prefs.getInt("update_ignored_code", 0)
+                        val code = res.info.versionCode
+                        // 点过「稍后」的同版本不再自动提醒；手动点「检查更新」仍会提示
+                        if (!(code > 0 && code == ignored)) {
+                            showUpdateBanner(res.info)
+                            tvUpdateSub?.text = "发现新版本 ${res.info.versionName}"
+                        } else {
+                            tvUpdateSub?.text = "发现新版本 ${res.info.versionName} · 点此更新"
+                        }
+                    }
+                    is Updater.CheckResult.UpToDate -> {
+                        prefs.edit().putLong("update_last_check", System.currentTimeMillis()).apply()
+                        tvUpdateSub?.text = "已是最新版本 ${Updater.localVersion(this).name}"
+                    }
+                    is Updater.CheckResult.Failed -> Unit
+                }
+            }
+        }.start()
+    }
+
+    private fun checkUpdateManual() {
+        if (updateDownloading.get()) {
+            toast("正在下载更新，请稍候")
+            return
+        }
+        if (!updateChecking.compareAndSet(false, true)) {
+            toast("正在检查更新…")
+            return
+        }
+        tvUpdateSub?.text = "正在检查更新…"
+        Thread {
+            val res = Updater.check(this)
+            handler.post {
+                updateChecking.set(false)
+                if (isFinishing || isDestroyed) return@post
+                when (res) {
+                    is Updater.CheckResult.Available -> {
+                        // 手动检查到新版本时清掉之前的「稍后」忽略
+                        getSharedPreferences("wifi_doctor", Context.MODE_PRIVATE).edit()
+                            .putInt("update_ignored_code", 0).apply()
+                        showUpdateBanner(res.info)
+                        tvUpdateSub?.text = "发现新版本 ${res.info.versionName}"
+                        showUpdateDialog(res.info)
+                    }
+                    is Updater.CheckResult.UpToDate -> {
+                        val v = Updater.localVersion(this)
+                        tvUpdateSub?.text = "已是最新版本 ${v.name}"
+                        toast("已是最新版本 ${v.name}")
+                    }
+                    is Updater.CheckResult.Failed -> {
+                        tvUpdateSub?.text = "检查失败 · 点此重试"
+                        showUpdateError(res.message)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun showUpdateError(message: String) {
+        AlertDialog.Builder(this)
+            .setTitle("检查更新失败")
+            .setMessage(
+                "连不上更新服务器（$message）。\n\n可能是当前网络访问 GitHub 受限。可以稍后重试，或直接用浏览器打开发布页下载安装包。"
+            )
+            .setPositiveButton("重试") { _, _ -> checkUpdateManual() }
+            .setNeutralButton("打开发布页") { _, _ -> openUpdatePage() }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun openUpdatePage() {
+        try {
+            val url = pendingUpdate?.pageUrl?.takeIf { it.isNotBlank() } ?: Updater.RELEASES_PAGE
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (_: Exception) {
+            toast("无法打开浏览器")
+        }
+    }
+
+    private fun openApkInBrowser(info: Updater.UpdateInfo) {
+        try {
+            val url = info.apkUrls.firstOrNull() ?: info.pageUrl
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (_: Exception) {
+            toast("无法打开浏览器")
+        }
+    }
+
+    private fun fmtSize(b: Long): String = when {
+        b >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", b / 1024.0 / 1024.0)
+        b >= 1024 -> String.format(Locale.US, "%.0f KB", b / 1024.0)
+        else -> "$b B"
+    }
+
+    private fun showUpdateDialog(info: Updater.UpdateInfo) {
+        updateDialog?.dismiss()
+        val cur = Updater.localVersion(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.WHITE, 22f)
+            setPadding(dp(20), dp(20), dp(20), dp(14))
+        }
+        box.addView(tv("发现新版本 ${info.versionName}", 19f, Palette.INK, bold = true))
+        val sizeText = if (info.sizeBytes > 0) " · ${fmtSize(info.sizeBytes)}" else ""
+        box.addView(
+            tv("当前版本 ${cur.name} → ${info.versionName}$sizeText", 12f, Palette.INK2)
+                .apply { setPadding(0, dp(5), 0, 0) }
+        )
+
+        val notes = info.notes.ifBlank { "常规改进与修复。" }
+        val notesView = tv(notes, 13.5f, Palette.INK).apply {
+            setPadding(0, dp(12), 0, dp(4))
+            setLineSpacing(dp(3.5f), 1.15f)
+        }
+        val notesScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(notesView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        val notesHeight = if (notes.length > 420) dp(210f).toInt() else WRAP_CONTENT
+        box.addView(notesScroll, lp(h = notesHeight, top = 6))
+
+        val progressBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        progressBox.addView(bar, lp(h = dp(6), top = 6))
+        val progressLabel = tv("正在准备下载…", 12f, Palette.INK2).apply { setPadding(0, dp(8), 0, 0) }
+        progressBox.addView(progressLabel)
+        box.addView(progressBox, lp(top = 4))
+
+        val errorText = tv("", 12f, Palette.BAD).apply {
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, 0)
+        }
+        box.addView(errorText)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setPadding(0, dp(14), 0, 0)
+        }
+        val btnLater = TextView(this).apply {
+            text = "稍后"
+            textSize = 14f
+            setTextColor(Palette.INK2)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            background = pressable(rounded(Palette.SOFT, 14f), 14f, blend(Palette.INK, 0.08f))
+            isClickable = true
+        }
+        btnRow.addView(btnLater, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        val btnGo = TextView(this).apply {
+            text = "立即更新"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(11), dp(26), dp(11))
+            background = pressable(rounded(Palette.PRIMARY, 14f), 14f, white(0.22f))
+            isClickable = true
+        }
+        btnRow.addView(btnGo, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            leftMargin = dp(10)
+        })
+        box.addView(btnRow, lp(top = 12))
+
+        val wrap = FrameLayout(this).apply {
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setView(wrap)
+            .setCancelable(false)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setOnDismissListener {
+            if (updateDialog === dialog) updateDialog = null
+        }
+        updateDialog = dialog
+
+        fun beginDownload() {
+            if (!updateDownloading.compareAndSet(false, true)) return
+            val cancelFlag = AtomicBoolean(false)
+            activeDownloadCancel = cancelFlag
+            errorText.visibility = View.GONE
+            progressBox.visibility = View.VISIBLE
+            bar.progress = 0
+            progressLabel.text = "正在准备下载…"
+            btnGo.text = "下载中…"
+            btnGo.isEnabled = false
+            btnGo.alpha = 0.55f
+            btnLater.text = "取消下载"
+            btnLater.setOnClickListener {
+                cancelFlag.set(true)
+                if (activeDownloadCancel === cancelFlag) activeDownloadCancel = null
+                updateDownloading.set(false)
+                dialog.dismiss()
+                toast("已取消下载")
+            }
+            Thread {
+                try {
+                    val file = Updater.download(
+                        this, info,
+                        onProgress = { done, total ->
+                            handler.post {
+                                if (isFinishing || isDestroyed) return@post
+                                val pct = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
+                                bar.progress = pct
+                                progressLabel.text = if (total > 0) {
+                                    "正在下载 $pct%（${fmtSize(done)} / ${fmtSize(total)}）"
+                                } else {
+                                    "正在下载 ${fmtSize(done)}"
+                                }
+                            }
+                        },
+                        isCancelled = { cancelFlag.get() }
+                    )
+                    if (activeDownloadCancel === cancelFlag) {
+                        activeDownloadCancel = null
+                        updateDownloading.set(false)
+                    }
+                    handler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        dialog.dismiss()
+                        promptInstall(file)
+                    }
+                } catch (e: Exception) {
+                    if (e is Updater.CancelException) return@Thread
+                    // 已被取消/已开始新的下载，不再改动界面状态
+                    if (activeDownloadCancel !== cancelFlag) return@Thread
+                    activeDownloadCancel = null
+                    updateDownloading.set(false)
+                    handler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        progressBox.visibility = View.GONE
+                        errorText.text = "下载失败：${e.message ?: "网络异常"}"
+                        errorText.visibility = View.VISIBLE
+                        btnGo.text = "重试"
+                        btnGo.isEnabled = true
+                        btnGo.alpha = 1f
+                        btnLater.text = "用浏览器下载"
+                        btnLater.setOnClickListener {
+                            dialog.dismiss()
+                            openApkInBrowser(info)
+                        }
+                    }
+                }
+            }.start()
+        }
+
+        btnGo.setOnClickListener { beginDownload() }
+        btnLater.setOnClickListener {
+            // 点「稍后」：记住这个版本，自动检查不再反复显示横幅
+            if (!updateDownloading.get()) {
+                getSharedPreferences("wifi_doctor", Context.MODE_PRIVATE).edit()
+                    .putInt("update_ignored_code", info.versionCode).apply()
+                hideUpdateBanner()
+                tvUpdateSub?.text = "发现新版本 ${info.versionName} · 点此更新"
+            }
+            dialog.dismiss()
+        }
+
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(430)),
+            WRAP_CONTENT
+        )
+    }
+
+    private fun promptInstall(apk: File) {
+        if (!Updater.canInstall(this)) {
+            pendingInstallApk = apk
+            toast("请允许「WiFi 医生」安装未知应用，返回后会自动继续")
+            Updater.openInstallPermission(this)
+            return
+        }
+        if (!Updater.install(this, apk)) {
+            toast("无法调起系统安装程序")
+        }
     }
 }

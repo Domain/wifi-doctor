@@ -1,4 +1,4 @@
-# WiFi 医生 3.3
+# WiFi 医生 3.4
 
 一个傻瓜式的家庭网络质量诊断工具：**站在出问题的地方不动，点一下，约 30 秒告诉你当前网络有没有问题、该按什么步骤修**。所有探测都在手机本地完成，不上传任何数据。
 
@@ -7,6 +7,8 @@
 ## 安装
 
 把项目根目录的 `WiFi医生-安装包.apk` 传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。
+
+装好 3.4 及之后的版本不用再手动传 APK：App 会在启动时检查新版本，首页出现「发现新版本」横幅后点「立即更新」即可；也可以随时点首页底部的「检查更新」。
 
 > 3.0 换了全新界面和图标。3.1 按真实故障（光猫 NAT 会话表满）的报告体验做了 3 处修正：严重项排在注意项前面、「监测期间断流」与「ping 通网页打不开」在断流全是 TCP 超时时合并为一条、正在断流时建议步骤改为「立刻重启光猫 → 限制 NAS 连接数 → 改桥接 → 报障」。界面设计方案、交互原型与图标展示见 `design/ui-redesign.html`（浏览器直接打开）。
 >
@@ -23,6 +25,12 @@
 > - **外网丢包归因到第一跳**：网关已经在丢包/高延迟/断流时，外网 ping 的丢包和延迟是跟着同一条无线链路走的，不再单独列成「外网也有丢包」或出口故障；分层体检的「路由器 ↔ 外网」显示「跟随第一跳 · 归到无线」。只有第一跳正常而外网丢包时才判出口问题。
 > - **2.4G 报告去重**：2.4G 且信号不弱时，丢包/延迟/外网跟随只在一条「手机连在 2.4G」发现里说明，不再重复列「手机到路由器之间有丢包」。
 > - **出口严重度对齐**：外网丢包 ≥10% 与发现条目一致判为严重（BAD），只有外网问题而无监测断流时摘要不再误写「监测期间断流」。
+>
+> 3.4 增加自动更新与 CI 自动发布：
+> - **应用内自动更新**：启动 1.5 秒后后台检查一次新版本（6 小时内最多自动查一次，失败静默）；有新版本时首页出现橙色横幅，点开可看更新说明、安装包大小，一键下载并调起系统安装器覆盖安装。点「稍后」会记住该版本，不再反复自动提醒；首页底部「检查更新」可随时手动检查并显示当前版本。
+> - **多源检查与下载**：依次尝试 GitHub raw 的 `version.json`、jsDelivr 的 3 个 CDN 节点、GitHub Releases API，任一可用即可；APK 也按 Release 直链 → raw → jsDelivr 依次重试。下载后校验文件大小、包名、versionCode 与签名，签名不一致会明确提示（需先卸载旧版）。
+> - **CI 自动发布**：推送到 `main` 即由 GitHub Actions 编译 Release APK、创建/更新 GitHub Release（tag `v<版本>`）、上传 APK，并把 `version.json`、`wifi-doctor.apk`、`WiFi医生-安装包.apk` 回写到仓库（带 `[skip ci]`，不会循环触发）。
+> - **统一签名**：本地与 CI 共用仓库内 `signing/wifidoctor.keystore`（原 debug keystore），因此 CI 构建的 APK 能直接覆盖安装手机上的旧版本，诊断报告和 mesh 节点标记都会保留。
 
 ## 怎么用（三步）
 
@@ -33,6 +41,13 @@
 ### 偶尔才出问题？用「连续监测 3 分钟」
 
 站在问题位置点「连续监测 3 分钟」，正常用手机。它每 2 秒探测一轮：ping 网关、ping 外网，并**额外测一次外网 IPv4 TCP 443**；同时检查 BSSID 是否变化（mesh 节点切换）。记录断流次数、每次断了多久、是否在节点间切换，以及是**连路由器都不通**、**只有外网 ping 不通**，还是 **ping 都正常但 IPv4 网页连接超时**。结束后给出报告，中途可点「停止监测并出报告」提前结束。
+
+### 自动更新
+
+- 手动：点首页底部的 **「检查更新」**，会显示当前版本；有新版时弹出更新说明，点「立即更新」下载并安装。
+- 自动：每次启动会在后台检查一次（6 小时内最多一次），发现新版本时首页连接卡下方出现橙色横幅。下载完成后自动调起系统安装器；第一次会要求允许「WiFi 医生」安装未知应用，授权后返回 App 会自动继续安装。
+- 覆盖安装会保留「上次诊断」报告和已标记的 mesh 节点名称。如果提示签名不一致（例如以前装的是别处编译的包），需要先卸载旧版再装。
+- 下载失败时会给出「重试」和「用浏览器下载」；网络访问 GitHub 受限时也可以用浏览器打开发布页 `https://github.com/Domain/wifi-doctor/releases` 手动下载。
 
 ### 当前连的是哪个 mesh 节点？
 
@@ -86,13 +101,16 @@
 
 - **定位权限**：Android 规定读取 Wi-Fi 名称、扫描周边 AP 必须有定位权限，必须授予。
 - **Android 13+ 附近设备权限**：用于扫描周边 Wi-Fi。
+- **安装未知应用权限**（Android 8+）：仅用于自动更新时调起系统安装器安装新版本 APK。
 - 探测内容：ping、TCP 连接测试、UDP DNS 查询、系统 DNS 解析、扫描周边 Wi-Fi，全部在手机本地发起，只做连通性测试，**不上传任何数据、不收集任何信息**。
+- 自动更新只会在检查版本时访问 GitHub（或 jsDelivr 镜像）获取版本号和安装包，不发送任何诊断数据。
 
 ## 关于源码
 
-- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.3（versionCode 7）。
+- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.4（versionCode 8）。
 - 主要文件（`app/src/main/java/com/wifidoctor/app/`）：
-  - `MainActivity.kt`：界面骨架、首页连接卡、6 步诊断进度、3 分钟连续监测、结构化报告渲染、报告 JSON 持久化
+  - `MainActivity.kt`：界面骨架、首页连接卡、6 步诊断进度、3 分钟连续监测、结构化报告渲染、报告 JSON 持久化、自动更新横幅/弹窗/下载进度
+  - `Updater.kt`：自动更新核心（多源检查 `version.json` / GitHub Releases、下载与校验、签名比对、`UpdateFileProvider` 把 APK 交给系统安装器）
   - `UiKit.kt`：设计 token（`Palette`）、圆角/水波纹/文本工具、环形信号表 `RingGaugeView`、环形进度 `RingProgressView`
   - `NetProbe.kt`：ping / DNS / **TCP 443 对照探测 / IPv6 / UDP DNS** / 双 NAT 探测与输出解析
   - `WifiProbe.kt`：读取当前 Wi-Fi（含 Wi-Fi 标准）、IP 配置（含 IPv6 地址）、扫描周边 AP
@@ -100,6 +118,9 @@
   - `Diagnosis.kt`：诊断规则（含 NAT 会话异常识别、2.4G→5G 优先、重叠信道、mesh 切换）、四层体检 `LayerCheck`、一句话摘要与完整文本报告
 - 图标资源：`res/drawable/ic_launcher_background.xml`、`ic_launcher_foreground.xml`、`ic_launcher_monochrome.xml`、`ic_brand_mark.xml`、`res/drawable/ic_*.xml` 图标集，以及 `res/mipmap-anydpi-v26/ic_launcher.xml`
 - `design/ui-redesign.html`：3.0 界面设计提案（设计策略、可交互原型、五个界面状态、设计系统、图标规范、落地对照）
+- `version.json`：自动更新清单（versionCode、versionName、更新说明、APK 地址列表、大小、SHA-256），由 `scripts/update_manifest.py` 生成
+- `scripts/update_manifest.py`：发版脚本，读取 Gradle 版本号，写入 `version.json` 并可同时生成 Release 说明
+- `signing/wifidoctor.keystore`：本地与 CI 共用的签名（原 Android debug keystore，密码 `android`），保证 CI 产物可覆盖安装
 - `analyzer.html` 是 1.0 版漫游分析的网页工具，新版本用不到，可忽略或删除。
 
 ## 自己重新编译（可选）

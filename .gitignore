@@ -12,3 +12,7 @@ app/build/
 
 # 本地工作数据（含个人网络排查记录）
 .workbuddy/
+
+# CI 构建产物目录（不提交）
+dist/
+release-notes.md
