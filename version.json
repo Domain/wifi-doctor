@@ -1,12 +1,12 @@
 {
-  "versionCode": 11,
-  "versionName": "3.7",
+  "versionCode": 12,
+  "versionName": "3.8",
   "publishedAt": "2026-12-19",
-  "notes": "1. 进一步排除自家网络：同一网络的 mesh 节点（同 SSID 不同 BSSID，如次卧 AX3000T 广播的 Deer_5G）及其上的其它 SSID 不再计入干扰源、干扰分和信道推荐。\n2. 新增 mesh 漫游粘滞检测：附近有同一网络节点信号明显更强（≥12dB）却还连着较远节点时，给出提示和切换步骤。\n3. 干扰源列表补充 BSSID 尾号，信道环境卡片与文本报告单独列出「同一网络的其它节点（属自家网络，不算干扰）」。\n4. 修复自家节点干扰导致推荐到 DFS 信道的问题，建议优先落在非 DFS 的干净频段。",
+  "notes": "1. 修复自家 IoT 虚拟 SSID（如 Deer_IoT_5G）仍被当成外部干扰的问题：这类 SSID 的虚拟 BSSID 不一定和主 SSID 共用 MAC 前缀，现在同时按「SSID 主名家族」识别（Deer_5G → Deer、Deer_IoT_5G、Deer_Guest 等），一并计入自家网络。\n2. 自家 SSID 家族不再计入干扰源、同信道/重叠计数、干扰分与信道推荐，信道环境卡片与文本报告在「同一路由器的其它 SSID」里单独说明。\n3. 2.4G 的自家 IoT 虚拟 SSID 同样不再误报拥堵。",
   "apkUrls": [
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.7/wifi-doctor-3.7.apk"
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.8/wifi-doctor-3.8.apk"
   ],
   "pageUrl": "https://github.com/Domain/wifi-doctor/releases",
-  "sha256": "1a88b32c1ef9d2be8f906f2535c2b3c72f4c6388f2a8857fc727f49b97c62dda",
-  "size": 755637
+  "sha256": "2d452798b955159716de5973d87c823e6290b5317c3509db52f22296611be77d",
+  "size": 756849
 }

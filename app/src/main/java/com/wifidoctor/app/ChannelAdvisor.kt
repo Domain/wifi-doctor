@@ -118,11 +118,56 @@ object ChannelAdvisor {
         return x.isNotEmpty() && x == y
     }
 
+    /** 常见频段后缀；去掉后得到 SSID 的主名（例如 Deer_5G → Deer） */
+    private val BAND_SUFFIXES = listOf(
+        "_5ghz", "-5ghz", "_2.4ghz", "-2.4ghz", "_24ghz", "-24ghz",
+        "_5g", "-5g", "_2.4g", "-2.4g", "_24g", "-24g", "_2g", "-2g",
+        " 5g", " 2.4g", "_wifi", "-wifi"
+    )
+
+    fun ssidBase(ssid: String): String {
+        val s = ssid.trim()
+        val low = s.lowercase(Locale.US)
+        for (suf in BAND_SUFFIXES) {
+            if (low.endsWith(suf) && s.length - suf.length >= 2) return s.substring(0, s.length - suf.length)
+        }
+        return s
+    }
+
+    /**
+     * 两个 SSID 是否属于同一套自家命名（<主名>、<主名>_5G、<主名>_IoT_5G、<主名>_Guest 等）。
+     * 小米等路由器给 IoT / 访客网络起名时就在主 SSID 主名后加后缀，但这些虚拟 SSID 的
+     * 虚拟 BSSID 不一定和主 SSID 共用 MAC 前缀，只看 BSSID 前缀会漏判，这里按 SSID 主名兜底。
+     */
+    fun sameSsidFamily(connSsid: String, otherSsid: String): Boolean {
+        val a = connSsid.trim()
+        val b = otherSsid.trim()
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a.equals(b, ignoreCase = true)) return true
+        val base = ssidBase(a)
+        if (base.length < 2) return false
+        val lb = b.lowercase(Locale.US)
+        val lbase = base.lowercase(Locale.US)
+        if (lb == lbase) return true
+        if (!lb.startsWith(lbase)) return false
+        val next = lb[lbase.length]
+        return next == '_' || next == '-' || next == '.' || next == ' ' || next == '(' || next == '@'
+    }
+
+    /** 扫描到的 AP 是否属于自家网络：同物理 AP 的其它 SSID、同 SSID 的 mesh 节点、或自家 SSID 家族 */
+    fun isOwnAp(ap: ApInfo, conn: ConnInfo, ownPrefixes: Set<String>): Boolean {
+        if (ap.bssid.isNotEmpty() && ap.bssid.equals(conn.bssid, ignoreCase = true)) return true
+        if (ap.bssid.isNotEmpty() && isOwnBssid(ap.bssid, ownPrefixes)) return true
+        if (ap.band == conn.band && sameSsidFamily(conn.ssid, ap.ssid)) return true
+        return false
+    }
+
     /**
      * 自家网络的 BSSID 前缀集合：
      * 1) 当前连接的 AP 前缀（覆盖同一台路由器的其它 SSID）；
      * 2) 与当前 SSID 同名、但 BSSID 不同的其它节点（mesh 次节点，如次卧 AX3000T 的 Deer_5G）的前缀，
-     *    用于顺带排除该节点上的 IoT 等其它 SSID。
+     *    用于顺带排除该节点上的 IoT 等其它 SSID；
+     * 3) 与当前 SSID 同属一个命名家族（如 Deer_IoT_5G）的 AP 前缀，即使它的虚拟 BSSID 前缀不同。
      */
     fun ownNetworkPrefixes(conn: ConnInfo?, aps: List<ApInfo>): Set<String> {
         val out = HashSet<String>()
@@ -130,9 +175,10 @@ object ChannelAdvisor {
         prefixOf(conn.bssid).takeIf { it.isNotEmpty() }?.let { out.add(it) }
         if (conn.ssid.isNotBlank()) {
             aps.forEach { ap ->
-                if (ap.ssid == conn.ssid && ap.bssid.isNotEmpty() &&
-                    !ap.bssid.equals(conn.bssid, ignoreCase = true)
-                ) {
+                if (ap.bssid.isEmpty() || ap.bssid.equals(conn.bssid, ignoreCase = true)) return@forEach
+                val sameName = ap.ssid == conn.ssid
+                val family = ap.band == conn.band && sameSsidFamily(conn.ssid, ap.ssid)
+                if (sameName || family) {
                     prefixOf(ap.bssid).takeIf { it.isNotEmpty() }?.let { out.add(it) }
                 }
             }
@@ -208,18 +254,16 @@ object ChannelAdvisor {
         else -> 0.3
     }
 
-    /** 某段候选频宽受到的加权干扰分：越强、重叠比例越大的邻居分越高 */
+    /** 某段候选频宽受到的加权干扰分：越强、重叠比例越大的邻居分越高（foreignAps 已排除自家网络） */
     private fun scoreSpan(
         band: String,
         span: IntArray,
         candWidth: Int,
-        aps: List<ApInfo>,
-        ownPrefixes: Set<String>
+        foreignAps: List<ApInfo>
     ): Double {
         var sum = 0.0
-        for (ap in aps) {
+        for (ap in foreignAps) {
             if (ap.band != band || ap.bssid.isEmpty()) continue
-            if (isOwnBssid(ap.bssid, ownPrefixes)) continue
             if (ap.rssi < SCORE_MIN_RSSI) continue
             val ov = overlapMhz(span, apSpan(band, ap))
             if (ov <= 0) continue
@@ -267,14 +311,18 @@ object ChannelAdvisor {
 
         // 自家网络识别：
         // 1) 同一台路由器的其它 SSID（如 Deer_5G 旁边的 Deer_IoT_5G）：共用同一射频与信道；
-        // 2) 同一网络的 mesh 节点（与当前 SSID 同名、BSSID 不同，如次卧 AX3000T 广播的 Deer_5G）及其它 SSID。
+        // 2) 同一网络的 mesh 节点（与当前 SSID 同名、BSSID 不同，如次卧 AX3000T 广播的 Deer_5G）及其它 SSID；
+        // 3) 与当前 SSID 同属一个命名家族的虚拟 SSID（如 Deer_IoT_5G、Deer_Guest），它们的虚拟 BSSID
+        //    有时并不共用 MAC 前缀，所以不能只看 BSSID。
         // 这些都属于自家，不算周边干扰，也不参与干扰评分与推荐信道打分。
         val ownPrefixes = ownNetworkPrefixes(conn, aps)
+        val foreignAps = aps.filter { !isOwnAp(it, conn, ownPrefixes) }
         val ownOtherSsids = aps
             .filter {
                 it.band == band && it.bssid.isNotEmpty() &&
                     !it.bssid.equals(conn.bssid, ignoreCase = true) &&
-                    it.ssid != conn.ssid && isOwnBssid(it.bssid, ownPrefixes)
+                    it.ssid != conn.ssid &&
+                    (isOwnBssid(it.bssid, ownPrefixes) || sameSsidFamily(conn.ssid, it.ssid))
             }
             .map { it.ssid.ifBlank { "隐藏网络" } }
             .distinct()
@@ -289,9 +337,8 @@ object ChannelAdvisor {
                 )
             }.sortedByDescending { it.rssi }
         } else emptyList()
-        val neighbors = aps.filter {
-            it.band == band && it.bssid.isNotEmpty() &&
-                !isOwnBssid(it.bssid, ownPrefixes) && it.rssi >= MIN_RSSI
+        val neighbors = foreignAps.filter {
+            it.band == band && it.bssid.isNotEmpty() && it.rssi >= MIN_RSSI
         }
         val interferers = neighbors.mapNotNull { ap ->
             val ov = overlapMhz(span, apSpan(band, ap))
@@ -314,18 +361,18 @@ object ChannelAdvisor {
         val overlapCount = interferers.size - sameCount
         val strongest = interferers.maxOfOrNull { it.rssi } ?: 0
         val security = securityOf(myAp?.capabilities ?: "")
-        val currentScore = scoreSpan(band, span, max(1, width), aps, ownPrefixes)
+        val currentScore = scoreSpan(band, span, max(1, width), foreignAps)
 
         val cands: List<Candidate> = if (band == "2.4G") {
             listOf(1, 6, 11).map { ch ->
-                val s = scoreSpan(band, spanForBlock(band, ch, 20), 20, aps, ownPrefixes)
+                val s = scoreSpan(band, spanForBlock(band, ch, 20), 20, foreignAps)
                 Candidate(ch, 20, ch.toString(), false, s, s)
             }
         } else {
             BLOCKS_80.map { pair ->
                 val start = pair.first[0]
                 val label = pair.second
-                val s = scoreSpan(band, spanForBlock(band, start, 80), 80, aps, ownPrefixes)
+                val s = scoreSpan(band, spanForBlock(band, start, 80), 80, foreignAps)
                 val dfs = isDfs5g(start)
                 Candidate(start, 80, label, dfs, s, round1(s + if (dfs) DFS_PENALTY else 0.0))
             }

@@ -1,4 +1,4 @@
-# WiFi 医生 3.7
+# WiFi 医生 3.8
 
 一个傻瓜式的家庭网络质量诊断工具：**站在出问题的地方不动，点一下，约 30 秒告诉你当前网络有没有问题、该按什么步骤修**。所有探测都在手机本地完成，不上传任何数据。
 
@@ -6,7 +6,7 @@
 
 ## 安装
 
-从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.7.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。安装包只作为 GitHub Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
+从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.8.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。安装包只作为 GitHub Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
 
 装好 3.4 及之后的版本不用再手动传 APK：App 会在启动时检查新版本，首页出现「发现新版本」横幅后点「立即更新」即可；也可以随时点首页底部的「检查更新」。
 
@@ -47,6 +47,10 @@
 > - **自家 mesh 节点不算外部干扰**：与当前 SSID 同名的其它 BSSID（如次卧 AX3000T 广播的 `Deer_5G`）以及该节点前缀下的其它 SSID，统一归为「同一网络」，不再计入干扰源、干扰数量、干扰分与信道推荐；推荐信道不会再被自家节点带偏到 DFS 频段。
 > - **mesh 漫游粘滞**：同一位置扫到同一网络的节点比当前连接强 12dB 以上（例如当前 −58dBm，旁边节点 −18dBm）时，提示「附近有更强的同一网络节点，但手机还连着较远的那个」，并给出让手机切到近处节点的步骤。
 > - **可核对的细节**：干扰源列表与文本报告补充 BSSID 尾号；信道环境卡片和报告单独列出「同一网络的其它节点（属自家网络，不算干扰）」。
+
+> 3.8 修复自家 IoT 虚拟 SSID 仍被误判为干扰：
+> - `Deer_IoT_5G` 这类路由器的 IoT/访客 SSID，其虚拟 BSSID 有时不与主 SSID 共用 MAC 前缀，只比 BSSID 前缀会漏判；现在按「SSID 主名家族」兜底（`Deer_5G` → 主名 `Deer`，`Deer_IoT_5G`、`Deer_Guest` 等前缀相同的都归为自家网络）。
+> - 自家 SSID 家族不计入干扰源、同信道/重叠计数、干扰分与信道推荐，也不再触发 2.4G 拥堵误报；卡片与报告在「同一路由器的其它 SSID」中单独说明。
 
 ## 怎么用（三步）
 
@@ -124,7 +128,7 @@
 
 ## 关于源码
 
-- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.7（versionCode 11）。
+- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.8（versionCode 12）。
 - 主要文件（`app/src/main/java/com/wifidoctor/app/`）：
   - `MainActivity.kt`：界面骨架、首页连接卡、6 步诊断进度、3 分钟连续监测、结构化报告渲染、报告 JSON 持久化、自动更新横幅/弹窗/下载进度
   - `Updater.kt`：自动更新核心（多源检查 `version.json` / GitHub Releases、下载与校验、签名比对、`UpdateFileProvider` 把 APK 交给系统安装器）

@@ -140,7 +140,7 @@ object Diagnosis {
         val bandAps = if (conn.channel > 0) {
             s.aps.filter {
                 it.band == conn.band && it.rssi >= -78 &&
-                    !ChannelAdvisor.isOwnBssid(it.bssid, ownPrefixes)
+                    !ChannelAdvisor.isOwnAp(it, conn, ownPrefixes)
             }
         } else emptyList()
         val sameChannelAps = if (conn.channel > 0) bandAps.filter { it.channel == conn.channel } else emptyList()
