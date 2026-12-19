@@ -3,7 +3,7 @@
   "versionName": "3.5",
   "publishedAt": "2026-12-19",
   "notes": "1. 新增「信道环境」卡片：列出当前信道上每个干扰源的名称、信号、信道、频宽、标准与占用带宽比例，首页连接卡同步显示干扰数量。\n2. 新增信道推荐：按信号强度 × 重叠比例给 2.4G（1/6/11）和 5G 各 80MHz 频段打分，并规避 DFS 雷达信道，调整建议直接给出推荐信道。\n3. 新增 5G 专项诊断：DFS 雷达信道提醒、5G 频宽只有 20/40MHz、信号好但协商速率偏低。\n4. 新增 Wi-Fi 安全检测：开放网络、WEP/TKIP 等弱加密提醒及修改步骤。\n5. 新增网络环境诊断：VPN / HTTP 代理、MTU 偏小、IPv6 分配但连接失败、DNS 劫持检测。\n6. 完整报告与本次测量数据同步列出全部干扰源、加密方式、MTU、IPv6 地址和各项检测结果。",
-  "sha256": "f30b36102730a30470d71a5b3abaf24f5570836ffe745a8e4f77403fea7f3031",
+  "sha256": "4433dc3f06d3990875946cfc401a18f3665c5ca05a0d23f1683d91366d47e250",
   "size": 751305,
   "apkUrls": [
     "https://github.com/Domain/wifi-doctor/releases/download/v3.5/wifi-doctor-3.5.apk"
