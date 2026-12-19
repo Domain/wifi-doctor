@@ -11,8 +11,8 @@ android {
         applicationId = "com.wifidoctor.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "3.4"
+        versionCode = 9
+        versionName = "3.5"
     }
 
     // 本地与 GitHub Actions 共用同一签名，这样 CI 发布的 APK 能直接覆盖安装旧版。

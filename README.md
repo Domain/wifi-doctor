@@ -1,4 +1,4 @@
-# WiFi 医生 3.4
+# WiFi 医生 3.5
 
 一个傻瓜式的家庭网络质量诊断工具：**站在出问题的地方不动，点一下，约 30 秒告诉你当前网络有没有问题、该按什么步骤修**。所有探测都在手机本地完成，不上传任何数据。
 
@@ -6,7 +6,7 @@
 
 ## 安装
 
-从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.4.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。安装包只作为 GitHub Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
+从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.5.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。安装包只作为 GitHub Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
 
 装好 3.4 及之后的版本不用再手动传 APK：App 会在启动时检查新版本，首页出现「发现新版本」横幅后点「立即更新」即可；也可以随时点首页底部的「检查更新」。
 
@@ -31,6 +31,13 @@
 > - **多源检查与下载**：依次尝试 GitHub raw 的 `version.json`、jsDelivr 的 3 个 CDN 节点、GitHub Releases API，任一可用即可；APK 从 GitHub Release 直链下载（下载失败时可点「用浏览器下载」打开发布页）。下载后校验文件大小、包名、versionCode 与签名，签名不一致会明确提示（需先卸载旧版）。
 > - **CI 自动发布**：推送到 `main` 即由 GitHub Actions 编译 Release APK、创建/更新 GitHub Release（tag `v<版本>`）、上传 APK 作为 Release 附件，只把 `version.json` 回写到仓库（带 `[skip ci]`，不会循环触发）。
 > - **统一签名**：本地用 `~/.android/debug.keystore`（或 `signing/wifidoctor.keystore`），CI 从 Actions Secret `WD_KEYSTORE_BASE64` 还原同一把 debug key，因此 CI 构建的 APK 能直接覆盖安装手机上的旧版本，诊断报告和 mesh 节点标记都会保留。签名文件已从仓库移除并加入 `.gitignore`。
+>
+> 3.5 继续增强诊断（信道环境与更多网络体检项）：
+> - **信道环境卡片**：报告里新增「信道环境」——列出当前信道上每个干扰源的名称（隐藏网络也标注）、信号强度、信道、频宽、Wi-Fi 标准和占当前带宽的百分比，区分「同信道 / 重叠信道」；首页连接卡也会显示当前干扰数量。完整干扰源列表同步写入「本次测量数据」。
+> - **信道干扰评分与推荐**：按「信号强度 × 频段重叠比例」给 2.4G 的 1/6/11（20MHz）和 5G 各 80MHz 频段（36–48、52–64、100–112、116–128、132–144、149–161）打分，并对 DFS 信道计惩罚分（同样干净时优先非 DFS），直接给出「建议信道 + 当前干扰分 vs 推荐干扰分」，2.4G/5G 的调整步骤也改为引用推荐信道。
+> - **5G 更细的诊断**：当前在 DFS 雷达信道时提醒可能偶发瞬断并建议换非 DFS 信道；5G 只协商到 20/40MHz 频宽时提醒速率被限制；5G 信号强但协商速率偏低时提示检查频宽/信道/手机能力。5G 干扰判断改为按实际频段重叠计算（同块 80MHz 内不同主信道也算重叠）。
+> - **Wi-Fi 安全**：从扫描能力识别当前网络是否开放、WEP 或 TKIP 等弱加密，给出改为 WPA2/WPA3（AES）的步骤。
+> - **网络环境体检**：新增 VPN/HTTP 代理检测、MTU 偏小（<1400）提醒、IPv6 已分配但连接失败、DNS 劫持检测（随机 `.invalid` 域名能否被解析出地址），并在报告数据中列出 IPv6 地址、MTU、代理与加密方式。
 
 ## 怎么用（三步）
 
@@ -78,6 +85,7 @@
 
 - **结论卡**：绿色=一切正常 / 黄色=有隐患 / 红色=发现问题；一句话标题 + 「哪一层异常、其余是否正常」摘要
 - **分层体检**：2×2 四格（手机 ↔ 路由器 / 路由器 ↔ 外网 / 网页连接 / 域名解析），每格只有状态词和一句数字依据
+- **信道环境**（3.5 新增）：当前信道/频宽、同信道与重叠信道干扰数量、最强干扰源、加密方式、当前干扰分，以及逐个干扰源列表（信号、信道、频宽、标准、重叠比例）和推荐信道
 - **连续监测结果**（监测时）：断流次数、网关失败率、网页连接失败率，以及每次断流的时刻、时长、断在哪一层
 - **发现了什么**：每条发现的严重程度 + 解释
 - **照着做，按顺序**：编号步骤，每条固定「在哪 / 怎么做 / 为什么」三行
@@ -107,7 +115,7 @@
 
 ## 关于源码
 
-- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.4（versionCode 8）。
+- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.5（versionCode 9）。
 - 主要文件（`app/src/main/java/com/wifidoctor/app/`）：
   - `MainActivity.kt`：界面骨架、首页连接卡、6 步诊断进度、3 分钟连续监测、结构化报告渲染、报告 JSON 持久化、自动更新横幅/弹窗/下载进度
   - `Updater.kt`：自动更新核心（多源检查 `version.json` / GitHub Releases、下载与校验、签名比对、`UpdateFileProvider` 把 APK 交给系统安装器）
@@ -115,7 +123,8 @@
   - `NetProbe.kt`：ping / DNS / **TCP 443 对照探测 / IPv6 / UDP DNS** / 双 NAT 探测与输出解析
   - `WifiProbe.kt`：读取当前 Wi-Fi（含 Wi-Fi 标准）、IP 配置（含 IPv6 地址）、扫描周边 AP
   - `MeshStore.kt`：按 BSSID 保存 mesh 节点名称（用户标记一次，之后自动识别当前节点）
-  - `Diagnosis.kt`：诊断规则（含 NAT 会话异常识别、2.4G→5G 优先、重叠信道、mesh 切换）、四层体检 `LayerCheck`、一句话摘要与完整文本报告
+  - `Diagnosis.kt`：诊断规则（含 NAT 会话异常识别、2.4G→5G 优先、重叠信道、mesh 切换、DFS/频宽/协商速率/安全/代理/MTU/IPv6/DNS 劫持判定）、四层体检 `LayerCheck`、一句话摘要与完整文本报告
+  - `ChannelAdvisor.kt`：信道环境分析（当前信道干扰源、重叠比例、加权干扰评分、2.4G/5G 推荐信道，纯 Kotlin 可单测）
 - 图标资源：`res/drawable/ic_launcher_background.xml`、`ic_launcher_foreground.xml`、`ic_launcher_monochrome.xml`、`ic_brand_mark.xml`、`res/drawable/ic_*.xml` 图标集，以及 `res/mipmap-anydpi-v26/ic_launcher.xml`
 - `design/ui-redesign.html`：3.0 界面设计提案（设计策略、可交互原型、五个界面状态、设计系统、图标规范、落地对照）
 - `version.json`：自动更新清单（versionCode、versionName、更新说明、APK 地址列表、大小、SHA-256），由 `scripts/update_manifest.py` 生成

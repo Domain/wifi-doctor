@@ -430,7 +430,11 @@ class MainActivity : Activity() {
         top.addView(dot, LinearLayout.LayoutParams(dp(7), dp(7)))
         top.addView(tv("当前连接", 12f, white(0.82f)).apply { setPadding(dp(7), 0, 0, 0) })
         top.addView(View(this), lp(0, dp(1), weight = 1f))
-        val chip = tv("${c.band} · 信道 ${c.channel}", 11f, white(0.92f), medium = true).apply {
+        val apsForEnv = try { WifiProbe.scan(this) } catch (_: Exception) { emptyList() }
+        val envNow = ChannelAdvisor.analyze(c, apsForEnv)
+        val envCount = envNow?.interferers?.size ?: 0
+        val chipText = "${c.band} · 信道 ${c.channel}" + if (envCount > 0) " · 干扰 $envCount" else ""
+        val chip = tv(chipText, 11f, white(0.92f), medium = true).apply {
             background = rounded(white(0.14f), 11f)
             setPadding(dp(9), dp(5), dp(9), dp(5))
         }
@@ -956,6 +960,7 @@ class MainActivity : Activity() {
 
                 postStep(4, "检查域名解析与周边 Wi-Fi…")
                 val dns = NetProbe.dnsTest(listOf("www.baidu.com", "www.qq.com"))
+                val dnsHijack = NetProbe.dnsHijackCheck()
                 val secondHop = if (gwHost != null) NetProbe.secondHop(Diagnosis.PUBLIC_IP, gwHost) else null
                 val aps = scanNeighbors()
 
@@ -964,7 +969,8 @@ class MainActivity : Activity() {
                     timeLabel = nowLabel(), conn = conn, net = net,
                     gatewayPing = gwPing, internetPing = inetPing, dns = dns,
                     aps = aps, secondHop = secondHop, tcp = tcp,
-                    nodeName = MeshStore.labelOf(ctx, conn.bssid)
+                    nodeName = MeshStore.labelOf(ctx, conn.bssid),
+                    dnsHijack = dnsHijack
                 )
                 finishReport(Diagnosis.analyze(snapshot))
             } catch (e: Exception) {
@@ -1015,6 +1021,7 @@ class MainActivity : Activity() {
 
                 handler.post { tvMonSub?.text = "正在检测 DNS、路由层级与周边 Wi-Fi…" }
                 val dns = NetProbe.dnsTest(listOf("www.baidu.com", "www.qq.com"))
+                val dnsHijack = NetProbe.dnsHijackCheck()
                 val gwHost = net?.gateway?.takeIf { it.isNotEmpty() }
                 val secondHop = if (gwHost != null) NetProbe.secondHop(Diagnosis.PUBLIC_IP, gwHost) else null
                 val aps = scanNeighbors()
@@ -1134,7 +1141,8 @@ class MainActivity : Activity() {
                     timeLabel = nowLabel(), conn = conn, net = net,
                     gatewayPing = gwPing, internetPing = inetPing, dns = dns,
                     aps = aps, secondHop = secondHop, monitor = summary,
-                    nodeName = MeshStore.labelOf(ctx, conn.bssid)
+                    nodeName = MeshStore.labelOf(ctx, conn.bssid),
+                    dnsHijack = dnsHijack
                 )
                 finishReport(Diagnosis.analyze(snapshot))
             } catch (e: Exception) {
@@ -1300,6 +1308,11 @@ class MainActivity : Activity() {
             }
             card.addView(grid, lp(top = 2))
             reportContainer.addView(card, lp(top = 12))
+        }
+
+        // 2b. 信道环境（当前信道干扰源、重叠度、推荐信道）
+        report.env?.let {
+            reportContainer.addView(renderEnvCard(it), lp(top = 12))
         }
 
         // 3. 连续监测摘要
@@ -1472,6 +1485,97 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun fmtScore(v: Double): String =
+        if (v == v.toInt().toDouble()) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
+
+    private fun renderEnvCard(env: ChannelAdvisor.BandPlan): LinearLayout {
+        val card = whiteCard()
+        card.addView(sectionHeader("信道环境", "${env.band} · 信道 ${env.channel} · ${env.widthLabel}"))
+
+        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tiles.addView(statTile("同信道干扰", "${env.sameCount} 个").first, lp(0, WRAP_CONTENT, right = 8, weight = 1f))
+        tiles.addView(statTile("重叠信道", "${env.overlapCount} 个").first, lp(0, WRAP_CONTENT, right = 8, weight = 1f))
+        tiles.addView(
+            statTile("最强干扰", if (env.strongestRssi != 0) "${env.strongestRssi}dBm" else "—").first,
+            lp(0, WRAP_CONTENT, weight = 1f)
+        )
+        card.addView(tiles, lp(top = 8))
+
+        val info = buildString {
+            append("周边同频段 Wi-Fi ${env.totalSameBand} 个")
+            if (env.security.isNotEmpty()) append(" · 加密：${env.security}")
+            append(" · 当前干扰分 ${fmtScore(env.currentScore)}")
+        }
+        card.addView(tv(info, 11.5f, Palette.INK3).apply { setPadding(0, dp(8), 0, 0) })
+
+        val div = View(this).apply { setBackgroundColor(Palette.LINE) }
+        card.addView(div, lp(h = dp(1), top = 12, bottom = 10))
+
+        card.addView(tv("当前信道上的干扰源", 12f, Palette.INK2, medium = true))
+        if (env.interferers.isEmpty()) {
+            card.addView(
+                tv("当前信道暂未扫到明显干扰源。", 12.5f, Palette.GOOD_INK)
+                    .apply { setPadding(0, dp(6), 0, 0) }
+            )
+        } else {
+            env.interferers.take(6).forEachIndexed { idx, item ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, if (idx == 0) dp(8) else dp(10), 0, 0)
+                }
+                val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(
+                    tv(item.name, 13f, Palette.INK, bold = true).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                )
+                val sub = buildString {
+                    append("信道 ${item.channel} · ${item.widthMhz}MHz")
+                    if (item.standard.isNotEmpty()) append(" · ${item.standard}")
+                    append(" · ${item.kind} ${item.overlapPct}%")
+                }
+                col.addView(tv(sub, 11f, Palette.INK3).apply { setPadding(0, dp(2), 0, 0) })
+                row.addView(col, lp(0, WRAP_CONTENT, right = 8, weight = 1f))
+                val color = when {
+                    item.rssi >= -60 -> Palette.BAD
+                    item.rssi >= -70 -> Palette.WARN
+                    else -> Palette.INK2
+                }
+                row.addView(tv("${item.rssi} dBm", 13f, color, bold = true))
+                card.addView(row)
+            }
+            if (env.interferers.size > 6) {
+                card.addView(
+                    tv("…另有 ${env.interferers.size - 6} 个较弱干扰源（完整列表见下方报告数据）", 11f, Palette.INK3)
+                        .apply { setPadding(0, dp(8), 0, 0) }
+                )
+            }
+        }
+
+        val recOk = env.currentOk
+        val recBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(if (recOk) Palette.GOOD_SOFT else Palette.WARN_SOFT, 14f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        recBox.addView(
+            tv(
+                if (recOk) "信道建议 · 当前已最优" else "信道建议",
+                12f, if (recOk) Palette.GOOD_INK else Palette.WARN_INK, medium = true
+            )
+        )
+        recBox.addView(
+            tv(env.recommendNote, 12f, Palette.INK2).apply {
+                setPadding(0, dp(4), 0, 0)
+                setLineSpacing(0f, 1.4f)
+            }
+        )
+        card.addView(recBox, lp(top = 12))
+        return card
+    }
+
     private fun layerTile(layer: Diagnosis.LayerCheck, iconRes: Int): LinearLayout {
         val soft: Int
         val color: Int
@@ -1610,6 +1714,79 @@ class MainActivity : Activity() {
         return out
     }
 
+    private fun envToJson(e: ChannelAdvisor.BandPlan): JSONObject {
+        val o = JSONObject()
+        o.put("band", e.band)
+        o.put("channel", e.channel)
+        o.put("widthMhz", e.widthMhz)
+        o.put("widthKnown", e.widthKnown)
+        o.put("widthLabel", e.widthLabel)
+        o.put("security", e.security)
+        o.put("securityKind", e.securityKind)
+        o.put("totalSameBand", e.totalSameBand)
+        o.put("sameCount", e.sameCount)
+        o.put("overlapCount", e.overlapCount)
+        o.put("strongestRssi", e.strongestRssi)
+        o.put("currentScore", e.currentScore)
+        o.put("recommendChannel", e.recommendChannel)
+        o.put("recommendWidthMhz", e.recommendWidthMhz)
+        o.put("recommendSpan", e.recommendSpan)
+        o.put("recommendDfs", e.recommendDfs)
+        o.put("recommendScore", e.recommendScore)
+        o.put("recommendNote", e.recommendNote)
+        o.put("currentOk", e.currentOk)
+        o.put("interferers", JSONArray().also { arr ->
+            e.interferers.forEach { i ->
+                arr.put(
+                    JSONObject().put("name", i.name).put("bssid", i.bssid).put("rssi", i.rssi)
+                        .put("channel", i.channel).put("widthMhz", i.widthMhz).put("standard", i.standard)
+                        .put("kind", i.kind).put("overlapPct", i.overlapPct)
+                )
+            }
+        })
+        return o
+    }
+
+    private fun envFromJson(o: JSONObject?): ChannelAdvisor.BandPlan? {
+        if (o == null) return null
+        val list = ArrayList<ChannelAdvisor.Interferer>()
+        val arr = o.optJSONArray("interferers")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val x = arr.getJSONObject(i)
+                list.add(
+                    ChannelAdvisor.Interferer(
+                        x.optString("name"), x.optString("bssid"), x.optInt("rssi"),
+                        x.optInt("channel"), x.optInt("widthMhz", 20), x.optString("standard"),
+                        x.optString("kind"), x.optInt("overlapPct")
+                    )
+                )
+            }
+        }
+        return ChannelAdvisor.BandPlan(
+            band = o.optString("band"),
+            channel = o.optInt("channel"),
+            widthMhz = o.optInt("widthMhz"),
+            widthKnown = o.optBoolean("widthKnown", false),
+            widthLabel = o.optString("widthLabel"),
+            security = o.optString("security"),
+            securityKind = o.optString("securityKind", "unknown"),
+            totalSameBand = o.optInt("totalSameBand"),
+            sameCount = o.optInt("sameCount"),
+            overlapCount = o.optInt("overlapCount"),
+            strongestRssi = o.optInt("strongestRssi"),
+            interferers = list,
+            currentScore = o.optDouble("currentScore", 0.0),
+            recommendChannel = o.optInt("recommendChannel"),
+            recommendWidthMhz = o.optInt("recommendWidthMhz", 20),
+            recommendSpan = o.optString("recommendSpan"),
+            recommendDfs = o.optBoolean("recommendDfs", false),
+            recommendScore = o.optDouble("recommendScore", 0.0),
+            recommendNote = o.optString("recommendNote"),
+            currentOk = o.optBoolean("currentOk", true)
+        )
+    }
+
     private fun saveReport(report: Diagnosis.Report) {
         try {
             val o = JSONObject()
@@ -1656,6 +1833,7 @@ class MainActivity : Activity() {
                 })
                 o.put("monitor", mo)
             }
+            report.env?.let { o.put("env", envToJson(it)) }
             getSharedPreferences("wifi_doctor", Context.MODE_PRIVATE).edit()
                 .putString("report_json", o.toString()).apply()
         } catch (_: Exception) {
@@ -1733,6 +1911,7 @@ class MainActivity : Activity() {
                     ev, mo.optInt("tcpFailPct"), roamList
                 )
             }
+            r.env = envFromJson(o.optJSONObject("env"))
             r
         } catch (_: Exception) {
             null

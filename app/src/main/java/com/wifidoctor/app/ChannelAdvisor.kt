@@ -1,0 +1,305 @@
+package com.wifidoctor.app
+
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * 信道环境分析（纯 Kotlin，无 Android 依赖，便于逻辑测试）：
+ *
+ * 根据周边 AP 扫描结果，算出当前信道上有哪些干扰源（同信道 / 重叠信道、占用了当前带宽的百分比），
+ * 并给 2.4G（1/6/11，20MHz）和 5G（各 80MHz 频段）按「信号强度 × 重叠比例」打分，推荐最干净的信道。
+ */
+object ChannelAdvisor {
+
+    /** 计入「较强干扰源」的最低信号 */
+    private const val MIN_RSSI = -78
+    /** 参与打分的更低门槛（很弱的邻居只给很小权重） */
+    private const val SCORE_MIN_RSSI = -82
+    /** DFS 信道的惩罚分：同样干净时优先非 DFS；只有非 DFS 明显更挤时才推荐 DFS */
+    private const val DFS_PENALTY = 2.5
+
+    private val BLOCKS_80 = listOf(
+        intArrayOf(36, 48) to "36–48",
+        intArrayOf(52, 64) to "52–64",
+        intArrayOf(100, 112) to "100–112",
+        intArrayOf(116, 128) to "116–128",
+        intArrayOf(132, 144) to "132–144",
+        intArrayOf(149, 161) to "149–161"
+    )
+
+    data class Interferer(
+        val name: String,
+        val bssid: String,
+        val rssi: Int,
+        val channel: Int,
+        val widthMhz: Int,
+        val standard: String,
+        /** 同信道 / 重叠信道 */
+        val kind: String,
+        /** 占用了当前带宽的百分比 */
+        val overlapPct: Int
+    )
+
+    data class BandPlan(
+        val band: String,
+        val channel: Int,
+        /** 当前频宽（MHz）；按协商速率推测时也是推测值 */
+        val widthMhz: Int,
+        /** 频宽是否来自扫描结果（false 表示按协商速率推测） */
+        val widthKnown: Boolean,
+        val widthLabel: String,
+        /** 当前网络加密方式，如「WPA2」「WPA3/WPA2」「开放（无加密）」，拿不到为空 */
+        val security: String,
+        /** ok / weak / open / unknown */
+        val securityKind: String,
+        /** 同频段扫到的其它 Wi-Fi 数量（不含自己） */
+        val totalSameBand: Int,
+        val sameCount: Int,
+        val overlapCount: Int,
+        /** 最强干扰源信号，0 表示没有 */
+        val strongestRssi: Int,
+        val interferers: List<Interferer>,
+        val currentScore: Double,
+        /** 推荐的 2.4G 信道（1/6/11）或 5G 80MHz 起始信道 */
+        val recommendChannel: Int,
+        val recommendWidthMhz: Int,
+        /** 推荐的信道描述，如「6」「149–161」 */
+        val recommendSpan: String,
+        val recommendDfs: Boolean,
+        val recommendScore: Double,
+        val recommendNote: String,
+        /** 当前信道/频宽是否已经就是推荐配置 */
+        val currentOk: Boolean
+    )
+
+    private data class Candidate(
+        val channel: Int,
+        val width: Int,
+        val span: String,
+        val dfs: Boolean,
+        val rawScore: Double,
+        val sortScore: Double
+    )
+
+    fun isDfs5g(channel: Int): Boolean = channel in 52..64 || channel in 100..144
+
+    private fun freqOf(band: String, ch: Int): Int =
+        if (band == "2.4G") (if (ch == 14) 2484 else 2407 + 5 * ch) else 5000 + 5 * ch
+
+    private fun infer5gWidth(linkSpeed: Int): Int = when {
+        linkSpeed >= 1500 -> 160
+        linkSpeed >= 600 -> 80
+        linkSpeed >= 300 -> 40
+        else -> 20
+    }
+
+    /** 由 5G 主信道推算它所在的 80/160MHz 频段起始信道 */
+    private fun align5gStart(ch: Int, width: Int): Int = when (width) {
+        160 -> if (ch <= 64) 36 else 100
+        80 -> BLOCKS_80.firstOrNull { ch in it.first[0]..it.first[1] }?.first?.get(0) ?: ch
+        40 -> if (ch >= 149) (if (ch <= 153) 149 else 157) else 36 + ((ch - 36) / 8) * 8
+        else -> ch
+    }
+
+    /** 一段连续频宽（给定起始信道与频宽）占用的频率范围 [startMHz, endMHz] */
+    private fun spanForBlock(band: String, startCh: Int, widthMhz: Int): IntArray {
+        // 20MHz 信道中心 = 起始信道频率；40/80/160MHz 的频段中心在起始信道中心基础上偏移 width/2 - 10
+        val center = freqOf(band, startCh) + widthMhz / 2 - 10
+        return intArrayOf(center - widthMhz / 2, center + widthMhz / 2)
+    }
+
+    private fun apSpan(band: String, ap: ApInfo): IntArray {
+        val w = if (ap.widthMhz > 0) ap.widthMhz else 20
+        val center = if (ap.centerFreq > 0) ap.centerFreq else freqOf(band, ap.channel)
+        return intArrayOf(center - w / 2, center + w / 2)
+    }
+
+    private fun mySpan(band: String, ch: Int, width: Int, ap: ApInfo?): IntArray {
+        if (ap != null && ap.widthMhz > 0 && ap.centerFreq > 0) {
+            return intArrayOf(ap.centerFreq - ap.widthMhz / 2, ap.centerFreq + ap.widthMhz / 2)
+        }
+        if (band == "5G") {
+            val w = when {
+                width >= 160 -> 160
+                width >= 80 -> 80
+                width >= 40 -> 40
+                else -> 20
+            }
+            return spanForBlock(band, align5gStart(ch, w), w)
+        }
+        if (width >= 40) {
+            val center = freqOf(band, ch) + if (ch <= 7) 10 else -10
+            return intArrayOf(center - 20, center + 20)
+        }
+        val f = freqOf(band, ch)
+        return intArrayOf(f - 10, f + 10)
+    }
+
+    private fun overlapMhz(a: IntArray, b: IntArray): Int =
+        max(0, min(a[1], b[1]) - max(a[0], b[0]))
+
+    private fun weightOf(rssi: Int): Double = when {
+        rssi >= -50 -> 4.0
+        rssi >= -60 -> 3.0
+        rssi >= -70 -> 1.8
+        rssi >= -78 -> 1.0
+        else -> 0.3
+    }
+
+    /** 某段候选频宽受到的加权干扰分：越强、重叠比例越大的邻居分越高 */
+    private fun scoreSpan(
+        band: String,
+        span: IntArray,
+        candWidth: Int,
+        aps: List<ApInfo>,
+        excludeBssid: String
+    ): Double {
+        var sum = 0.0
+        for (ap in aps) {
+            if (ap.band != band || ap.bssid.isEmpty()) continue
+            if (ap.bssid.equals(excludeBssid, ignoreCase = true)) continue
+            if (ap.rssi < SCORE_MIN_RSSI) continue
+            val ov = overlapMhz(span, apSpan(band, ap))
+            if (ov <= 0) continue
+            val frac = min(1.0, ov.toDouble() / max(1, candWidth))
+            sum += weightOf(ap.rssi) * frac
+        }
+        return round1(sum)
+    }
+
+    private fun round1(v: Double): Double = (v * 10).roundToInt() / 10.0
+
+    private fun fmt(v: Double): String =
+        if (v == v.toInt().toDouble()) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
+
+    /** 由扫描结果里的 capabilities 判断加密方式；返回 (显示名称, ok/weak/open/unknown) */
+    fun securityOf(caps: String): Pair<String, String> {
+        if (caps.isBlank()) return "" to "unknown"
+        val up = caps.uppercase(Locale.US)
+        val hasWpa = up.contains("WPA") || up.contains("RSN") || up.contains("SAE") || up.contains("WAPI")
+        val hasWep = up.contains("WEP")
+        return when {
+            hasWep && !up.contains("WPA") && !up.contains("RSN") -> "WEP（已过时）" to "weak"
+            !hasWpa && !hasWep -> "开放（无加密）" to "open"
+            up.contains("TKIP") && !up.contains("CCMP") -> "WPA（TKIP，已过时）" to "weak"
+            up.contains("SAE") -> "WPA3/WPA2" to "ok"
+            up.contains("RSN") -> if (up.contains("TKIP")) "WPA2（含 TKIP）" to "weak" else "WPA2" to "ok"
+            else -> "WPA（较旧）" to "weak"
+        }
+    }
+
+    fun analyze(conn: ConnInfo?, aps: List<ApInfo>): BandPlan? {
+        if (conn == null || conn.channel <= 0) return null
+        val band = conn.band
+        if (band != "2.4G" && band != "5G") return null
+
+        val myAp = aps.firstOrNull { it.bssid.isNotEmpty() && it.bssid.equals(conn.bssid, ignoreCase = true) }
+        val widthKnown = myAp != null && myAp.widthMhz > 0
+        val width = when {
+            widthKnown -> myAp!!.widthMhz
+            band == "2.4G" -> if (conn.linkSpeed >= 200) 40 else 20
+            else -> infer5gWidth(conn.linkSpeed)
+        }
+        val widthLabel = if (widthKnown) "${width}MHz" else "约 ${width}MHz（推测）"
+        val span = mySpan(band, conn.channel, width, myAp)
+
+        val neighbors = aps.filter {
+            it.band == band && it.bssid.isNotEmpty() &&
+                !it.bssid.equals(conn.bssid, ignoreCase = true) && it.rssi >= MIN_RSSI
+        }
+        val interferers = neighbors.mapNotNull { ap ->
+            val ov = overlapMhz(span, apSpan(band, ap))
+            if (ov <= 0) return@mapNotNull null
+            val kind = if (ap.channel == conn.channel) "同信道" else "重叠信道"
+            val pct = ((ov * 100.0 / max(1, width)).roundToInt()).coerceIn(1, 100)
+            Interferer(
+                name = ap.ssid.ifBlank { "隐藏网络" },
+                bssid = ap.bssid,
+                rssi = ap.rssi,
+                channel = ap.channel,
+                widthMhz = if (ap.widthMhz > 0) ap.widthMhz else 20,
+                standard = ap.standard,
+                kind = kind,
+                overlapPct = pct
+            )
+        }.sortedWith(compareByDescending<Interferer> { it.rssi }.thenByDescending { it.overlapPct })
+
+        val sameCount = interferers.count { it.kind == "同信道" }
+        val overlapCount = interferers.size - sameCount
+        val strongest = interferers.maxOfOrNull { it.rssi } ?: 0
+        val security = securityOf(myAp?.capabilities ?: "")
+        val currentScore = scoreSpan(band, span, max(1, width), aps, conn.bssid)
+
+        val cands: List<Candidate> = if (band == "2.4G") {
+            listOf(1, 6, 11).map { ch ->
+                val s = scoreSpan(band, spanForBlock(band, ch, 20), 20, aps, conn.bssid)
+                Candidate(ch, 20, ch.toString(), false, s, s)
+            }
+        } else {
+            BLOCKS_80.map { pair ->
+                val start = pair.first[0]
+                val label = pair.second
+                val s = scoreSpan(band, spanForBlock(band, start, 80), 80, aps, conn.bssid)
+                val dfs = isDfs5g(start)
+                Candidate(start, 80, label, dfs, s, round1(s + if (dfs) DFS_PENALTY else 0.0))
+            }
+        }
+        val minSort = cands.minOfOrNull { it.sortScore } ?: 0.0
+        val currentCand = cands.firstOrNull { c ->
+            if (band == "2.4G") conn.channel == c.channel
+            else {
+                val r = BLOCKS_80.firstOrNull { it.second == c.span }?.first
+                r != null && conn.channel in r[0]..r[1]
+            }
+        }
+        val chosen = if (currentCand != null && currentCand.sortScore <= minSort + 0.05) {
+            currentCand
+        } else {
+            cands.first { it.sortScore <= minSort + 0.05 }
+        }
+        val currentOk = currentCand != null && chosen.channel == currentCand.channel &&
+            (if (band == "2.4G") width <= 20 else width <= 80)
+
+        val curText = if (band == "2.4G") "信道 ${conn.channel}" else "信道 ${conn.channel}（${widthLabel}）"
+        val recTitle = if (band == "2.4G") {
+            "2.4G 建议信道 ${chosen.channel}（20MHz，干扰分 ${fmt(chosen.rawScore)}）"
+        } else {
+            "5G 建议 80MHz + 信道 ${chosen.span}（干扰分 ${fmt(chosen.rawScore)}，${if (chosen.dfs) "属 DFS 雷达信道" else "非 DFS"}）"
+        }
+        val note: String = if (neighbors.isEmpty()) {
+            "$recTitle；周边暂时没扫到其它 ${band} Wi-Fi，保持当前设置即可。"
+        } else {
+            "$recTitle；当前${curText} 干扰分 ${fmt(currentScore)}。" + when {
+                currentOk -> "当前配置已在推荐值上。"
+                band == "2.4G" -> "当前信道不如推荐信道干净，建议把 2.4G 固定为信道 ${chosen.channel}、20MHz。"
+                width > 80 -> "当前频宽 ${width}MHz 偏宽，建议设为 80MHz。"
+                else -> "建议按推荐值调整 5G 信道 / 频宽。"
+            }
+        }
+
+        return BandPlan(
+            band = band,
+            channel = conn.channel,
+            widthMhz = width,
+            widthKnown = widthKnown,
+            widthLabel = widthLabel,
+            security = security.first,
+            securityKind = security.second,
+            totalSameBand = neighbors.size,
+            sameCount = sameCount,
+            overlapCount = overlapCount,
+            strongestRssi = strongest,
+            interferers = interferers,
+            currentScore = currentScore,
+            recommendChannel = chosen.channel,
+            recommendWidthMhz = chosen.width,
+            recommendSpan = chosen.span,
+            recommendDfs = chosen.dfs,
+            recommendScore = chosen.rawScore,
+            recommendNote = note,
+            currentOk = currentOk
+        )
+    }
+}

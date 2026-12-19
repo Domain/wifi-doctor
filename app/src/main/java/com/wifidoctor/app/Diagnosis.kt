@@ -66,7 +66,9 @@ object Diagnosis {
         val monitor: MonitorSummary? = null,
         val tcp: TcpCheck? = null,
         /** 当前连接的接入点在 MeshStore 里的名字（为空表示还没标记） */
-        val nodeName: String = ""
+        val nodeName: String = "",
+        /** DNS 劫持检测：不存在的随机域名是否被解析出了地址 */
+        val dnsHijack: Boolean = false
     )
 
     class Report {
@@ -84,6 +86,8 @@ object Diagnosis {
         val layers = ArrayList<LayerCheck>()
         /** 连续监测摘要（仅连续监测时非空） */
         var monitor: MonitorSummary? = null
+        /** 信道环境分析（当前信道的干扰源、干扰评分与推荐信道） */
+        var env: ChannelAdvisor.BandPlan? = null
     }
 
     private fun fmt(ms: Double): String =
@@ -150,6 +154,10 @@ object Diagnosis {
         val gwSlow = gw != null && (gw.avgMs > 25.0 || gw.jitterMs > 20.0)
         val gwProblem = gw != null && (gw.lossPct >= 5 || gwSlow)
         val needSwitch5g = is24 && (gwProblem || gatewayOutage || congested2g)
+        // 信道环境：当前信道有哪些干扰源、重叠多少、推荐信道
+        val env = ChannelAdvisor.analyze(conn, s.aps)
+        r.env = env
+        val dnsHijacked = s.dnsHijack
 
         // ---------- 1. 地址 / DHCP ----------
         val dhcpBroken = net == null || net.ip.isEmpty() || net.ip.startsWith("169.254.") || net.gateway.isEmpty()
@@ -364,6 +372,34 @@ object Diagnosis {
             )
         }
 
+        // ---------- 5b. 代理 / VPN / MTU ----------
+        val vpnOn = net?.vpn == true
+        val proxyOn = net != null && net.httpProxy.isNotEmpty()
+        val mtuSmall = net != null && net.mtu in 1..1399
+        if (vpnOn) {
+            r.findings.add(
+                Finding(
+                    Level.WARN, "当前网络启用了 VPN / 代理",
+                    "手机当前活动网络走的是 VPN（或系统代理），延迟、DNS 解析和网页连接测试都会绕道 VPN 服务器，结果可能被掩盖或误判成家里网络问题。排查家庭网络时请先关闭 VPN / 网络加速类 App 再测。"
+                )
+            )
+        } else if (proxyOn) {
+            r.findings.add(
+                Finding(
+                    Level.WARN, "Wi-Fi 上设置了 HTTP 代理（${net?.httpProxy}）",
+                    "当前 Wi-Fi 手动配置了代理服务器。代理慢、失效或只支持部分应用时，会出现「ping 正常但网页打不开 / 个别 App 连不上」，很像宽带故障；排查家庭网络时建议先把代理设为「无」。"
+                )
+            )
+        }
+        if (mtuSmall) {
+            r.findings.add(
+                Finding(
+                    Level.WARN, "网络 MTU 偏小（${net?.mtu}）",
+                    "当前网络 MTU 只有 ${net?.mtu} 字节（PPPoE 正常 1492，以太网/自动 1500）。MTU 太小会让部分网站、游戏、视频在加载时卡住或打不开；把路由器 WAN 口 MTU 改为自动 / 1492 / 1500 再测。"
+                )
+            )
+        }
+
         // ---------- 6. DNS ----------
         var dnsBad = false
         if (dns != null && dns.total > 0) {
@@ -386,6 +422,25 @@ object Diagnosis {
             }
         }
 
+        // 有 IPv6 地址但 IPv6 TCP 443 失败：有些 App 优先走 IPv6，失败回退会慢一拍
+        val v6Fail = net != null && net.ipv6.isNotEmpty() && tcp?.ipv6 != null && !tcp.ipv6.ok
+        if (v6Fail) {
+            r.findings.add(
+                Finding(
+                    Level.WARN, "分配了 IPv6 地址，但 IPv6 连接失败",
+                    "手机拿到了 IPv6 地址（${net?.ipv6?.firstOrNull() ?: ""}），但测试 IPv6 443 连接失败（${tcp?.ipv6?.error ?: "超时"}）。多数网站会回退到 IPv4，但部分 App 优先走 IPv6 时会先卡一下或个别应用连不上；可断电重启光猫和主路由后再测，仍有问题就在路由器关闭 IPv6。"
+                )
+            )
+        }
+        if (dnsHijacked) {
+            r.findings.add(
+                Finding(
+                    Level.WARN, "DNS 可能被劫持（不存在的域名也被解析出了地址）",
+                    "用一个必定不存在的随机域名做解析测试，正常情况下应该解析失败，但当前 DNS 返回了地址。常见于运营商 DNS 劫持/广告重定向，可能导致弹广告、打开错误页面或个别网站打不开；把 DNS 手动改为 223.5.5.5 和 119.29.29.29 再测。"
+                )
+            )
+        }
+
         // ---------- 7. 系统联网检测 ----------
         if (net != null && !net.validated && inet != null && inet.reachable && inet.lossPct < 10 &&
             (dns == null || dns.failed < dns.total)
@@ -403,6 +458,10 @@ object Diagnosis {
         var dense5g = false
         var peerCount = 0
         var overlapCount = 0
+        var narrow5g = false
+        var dfsNeedMove = false
+        var rateLow5g = false
+        var securityBad = false
         if (conn.channel > 0 && (s.aps.isNotEmpty() || wide24)) {
             peerCount = sameChannelAps.size
             overlapCount = overlap24Aps.size
@@ -411,13 +470,17 @@ object Diagnosis {
                 val wideText = if (wide24) {
                     "协商速率 ${conn.linkSpeed}Mbps 说明 2.4G 开了 40MHz 频宽，会占住 1–5 共 5 个信道，抗干扰差"
                 } else ""
+                val top = env?.interferers?.firstOrNull()
                 val peerText = buildString {
-                    if (sameChannelAps.isNotEmpty()) {
-                        append("同信道 ${conn.channel} 上有 ${sameChannelAps.size} 个较强周边 Wi-Fi")
-                    }
-                    if (overlap24Aps.isNotEmpty()) {
-                        if (isNotEmpty()) append("，")
-                        append("相邻信道（重叠范围）还有 ${overlap24Aps.size} 个")
+                    if (env != null && env.interferers.isNotEmpty()) {
+                        append("当前 2.4G 信道上有 ${env.sameCount} 个同信道、${env.overlapCount} 个重叠信道的周边 Wi-Fi")
+                        if (top != null) append("，最强的是「${top.name}」${top.rssi}dBm（${top.kind}，占带宽 ${top.overlapPct}%）")
+                    } else if (sameChannelAps.isNotEmpty() || overlap24Aps.isNotEmpty()) {
+                        if (sameChannelAps.isNotEmpty()) append("同信道 ${conn.channel} 上有 ${sameChannelAps.size} 个较强周边 Wi-Fi")
+                        if (overlap24Aps.isNotEmpty()) {
+                            if (isNotEmpty()) append("，")
+                            append("相邻信道（重叠范围）还有 ${overlap24Aps.size} 个")
+                        }
                     }
                 }
                 val detail = when {
@@ -432,19 +495,78 @@ object Diagnosis {
                 } else {
                     "2.4G 只有 1/6/11 三个互不重叠信道，一起抢会造成延迟高、丢包和间歇断流；只连 2.4G 的智能家居设备最明显，手机有 5G 就优先用 5G。"
                 }
+                val note = env?.recommendNote?.let { " $it" } ?: ""
                 r.findings.add(
                     Finding(
                         Level.WARN,
                         if (wide24) "2.4G 开了 40MHz 频宽：信道拥堵、抗干扰差" else "2.4G 信道拥堵",
-                        "${detail}。${tail}"
+                        "${detail}。${tail}${note}"
                     )
                 )
-            } else if (is5g && sameChannelAps.size >= 2) {
+            } else if (is5g && env != null && env.interferers.size >= 2) {
                 dense5g = true
+                val top = env.interferers.first()
                 r.findings.add(
                     Finding(
-                        Level.WARN, "5G 同信道干扰较多",
-                        "当前 5G 信道 ${conn.channel} 上还有 ${sameChannelAps.size} 个较强的周边 Wi-Fi，可能造成速率下降和偶发断流。"
+                        Level.WARN, "5G 信道干扰较多",
+                        "当前 5G 信道 ${conn.channel}（${env.widthLabel}）上有 ${env.sameCount} 个同信道、${env.overlapCount} 个重叠信道的较强周边 Wi-Fi，最强的是「${top.name}」${top.rssi}dBm（${top.kind}，占带宽 ${top.overlapPct}%）。${env.recommendNote}"
+                    )
+                )
+            }
+        }
+
+        // ---------- 8b. 5G DFS / 频宽 / 协商速率 / 加密方式 ----------
+        if (is5g && env != null) {
+            if (ChannelAdvisor.isDfs5g(conn.channel)) {
+                if (!env.recommendDfs && !env.currentOk) dfsNeedMove = true
+                r.findings.add(
+                    Finding(
+                        Level.WARN, "5G 当前使用 DFS 雷达信道 ${conn.channel}",
+                        "信道 ${conn.channel} 属于 DFS（雷达避让）信道，检测到雷达/气象雷达信号时路由器会被迫切换信道，表现为偶发瞬断 1–10 秒。若家里有这种情况，把 5G 固定到非 DFS 的 36–48 或 149–161。${env.recommendNote}"
+                    )
+                )
+            }
+            if (env.widthKnown && env.widthMhz in 20..40 && rssi >= -68) {
+                narrow5g = true
+                r.findings.add(
+                    Finding(
+                        Level.WARN, "5G 频宽只有 ${env.widthMhz}MHz",
+                        "5G 信号 ${rssi}dBm 不弱，但链路只协商到 ${env.widthMhz}MHz 频宽，单设备速率会被限制（80MHz 才能跑满千兆宽带）。路由器 5G 频宽可能在「自动 / 20 / 40MHz」或信号波动时自动降频；固定为 80MHz 后再测。${env.recommendNote}"
+                    )
+                )
+            }
+        }
+        val rateLow5gNow = is5g && rssi >= -62 && conn.linkSpeed in 1..400 && !narrow5g
+        if (rateLow5gNow) {
+            rateLow5g = true
+            r.findings.add(
+                Finding(
+                    Level.WARN, "5G 信号好但协商速率偏低（${conn.linkSpeed}Mbps）",
+                    "信号 ${rssi}dBm 属于强信号，但链路速率只有 ${conn.linkSpeed}Mbps，可能只协商到 20/40MHz、手机较旧或被干扰反复降速。确认路由器 5G 频宽设为 80MHz、信道选推荐值；若仍偏低，检查手机是否支持 80MHz / Wi-Fi 5 以上。${env?.recommendNote ?: ""}"
+                )
+            )
+        } else if (is24 && rssi >= -60 && conn.linkSpeed in 1..72) {
+            r.findings.add(
+                Finding(
+                    Level.WARN, "2.4G 信号强但协商速率偏低（${conn.linkSpeed}Mbps）",
+                    "信号 ${rssi}dBm 很强，但协商速率只有 ${conn.linkSpeed}Mbps，可能路由器/手机只协商到 20MHz，或干扰导致反复降速。手机优先改连 5G；2.4G 留给智能家居并设为 20MHz。"
+                )
+            )
+        }
+        if (env != null && (env.securityKind == "open" || env.securityKind == "weak")) {
+            securityBad = true
+            if (env.securityKind == "open") {
+                r.findings.add(
+                    Finding(
+                        Level.WARN, "当前 Wi-Fi 没有加密（开放网络）",
+                        "当前连接的 Wi-Fi 是开放网络，附近任何人都能接入并占用你的带宽；在小米 Wi-Fi App 里给 Wi-Fi 设置 WPA2/WPA3 密码。"
+                    )
+                )
+            } else {
+                r.findings.add(
+                    Finding(
+                        Level.WARN, "Wi-Fi 使用了过时的加密方式（${env.security}）",
+                        "WEP / TKIP 属于老旧加密，容易被破解，也会把速率限制在低位；在小米 Wi-Fi App → Wi-Fi 设置里把加密方式改为 WPA2/WPA3（AES/CCMP），并关闭 WPS。"
                     )
                 )
             }
@@ -702,12 +824,40 @@ object Diagnosis {
             )
         }
 
-        if (dnsBad) {
+        if (dnsBad || dnsHijacked) {
             r.actions.add(
                 Action(
-                    "把 DNS 改成 223.5.5.5 和 119.29.29.29", "小米 Wi-Fi App → 常用设置 → 上网设置 → DNS",
+                    if (dnsHijacked && !dnsBad) "把 DNS 改成 223.5.5.5 和 119.29.29.29（防劫持）" else "把 DNS 改成 223.5.5.5 和 119.29.29.29",
+                    "小米 Wi-Fi App → 常用设置 → 上网设置 → DNS",
                     "把 DNS 设为手动：首选 223.5.5.5（阿里），备用 119.29.29.29（腾讯），保存。",
-                    "运营商默认 DNS 偶发超时会让网页打不开、提示无网络；公共 DNS 更稳定。"
+                    "运营商默认 DNS 偶发超时或劫持会让网页打不开、弹广告、提示无网络；公共 DNS 更稳定。"
+                )
+            )
+        }
+
+        if (vpnOn) {
+            r.actions.add(
+                Action(
+                    "排查时先关闭 VPN / 网络加速类 App", "手机设置 → VPN / 代理",
+                    "断开 VPN 或关闭网络加速类 App，回到本 App 重新诊断一次。",
+                    "VPN 会让延迟、DNS 和网页连接测试绕道 VPN 服务器，掩盖真实的 Wi-Fi / 宽带问题。"
+                )
+            )
+        } else if (proxyOn) {
+            r.actions.add(
+                Action(
+                    "关闭 Wi-Fi 的 HTTP 代理", "手机 WLAN → 当前 Wi-Fi → 修改网络 → 代理",
+                    "把代理改为「无」，保存后重新连接再测。",
+                    "代理服务器慢或失效时，ping 正常但网页打不开、个别 App 连不上，很像宽带故障。"
+                )
+            )
+        }
+        if (mtuSmall) {
+            r.actions.add(
+                Action(
+                    "检查路由器 MTU 设置", "小米 Wi-Fi App → 上网设置（WAN 口）",
+                    "把 WAN 口 MTU 改为「自动」或 1492（PPPoE）/ 1500（DHCP），保存后重新诊断。",
+                    "MTU 过小会让部分网站、游戏、视频在握手阶段卡住；PPPoE 标准是 1492。"
                 )
             )
         }
@@ -720,20 +870,77 @@ object Diagnosis {
                 }
             } else "同一信道暂未扫到明显邻居，"
             val wideTip = if (wide24) "协商速率 ${conn.linkSpeed}Mbps 说明是 40MHz 频宽，会占住 1–5 信道，先改频宽为 20MHz；" else ""
+            val rec24 = env?.takeIf { it.band == "2.4G" && it.recommendChannel > 0 }
+            val recSame = rec24 != null && rec24.recommendChannel == conn.channel
+            val title = when {
+                rec24 == null -> "把 2.4G 改成 6 或 11、频宽降到 20MHz（留给智能家居）"
+                recSame -> "把 2.4G 频宽降到 20MHz（信道 ${rec24.recommendChannel} 已是最优）"
+                else -> "把 2.4G 改成信道 ${rec24.recommendChannel}、频宽降到 20MHz（留给智能家居）"
+            }
+            val how = buildString {
+                append(peerTip)
+                append(wideTip)
+                if (rec24 != null && rec24.totalSameBand > 0) append(rec24.recommendNote)
+                else append("信道选 6 或 11 里周边最少的。")
+            }
             r.actions.add(
                 Action(
-                    "把 2.4G 改成 6 或 11、频宽降到 20MHz（留给智能家居）",
+                    title,
                     "小米 Wi-Fi App → Wi-Fi 设置 → 2.4G",
-                    "${peerTip}${wideTip}信道选 6 或 11 里周边最少的。",
+                    how,
                     "手机已经切 5G 后，2.4G 留给智能家居/扫地机等只支持 2.4G 的设备；20MHz 不与邻信道重叠，虽然单设备速率低，但延迟稳、不容易掉线。"
                 )
             )
         } else if (dense5g) {
+            val plan = env
+            val how = if (plan != null) {
+                "当前 5G 有 ${plan.interferers.size} 个同频/重叠干扰（同信道 ${plan.sameCount}、重叠 ${plan.overlapCount}）。把频宽设为 80MHz；${plan.recommendNote}"
+            } else {
+                "当前 5G 信道 ${conn.channel} 有 $peerCount 个较强 Wi-Fi。频宽设为 80MHz，信道选 36-48 或 149-161 里周边最少的一个。"
+            }
             r.actions.add(
                 Action(
-                    "5G 改用低信道并把频宽降到 80MHz", "小米 Wi-Fi App → Wi-Fi 设置",
-                    "当前 5G 信道 ${conn.channel} 有 $peerCount 个较强 Wi-Fi。频宽设为 80MHz，信道选 36-48 或 149-161 里周边最少的一个。",
+                    "5G 改用低干扰信道并把频宽降到 80MHz", "小米 Wi-Fi App → Wi-Fi 设置 → 5G",
+                    how,
                     "160MHz 频宽覆盖差、更容易受干扰；80MHz 更稳，日常速度基本无感。"
+                )
+            )
+        }
+        if (dfsNeedMove && env != null && !dense5g) {
+            r.actions.add(
+                Action(
+                    "5G 换到非 DFS 信道（${env.recommendSpan}）", "小米 Wi-Fi App → Wi-Fi 设置 → 5G",
+                    env.recommendNote,
+                    "DFS 信道遇到雷达/气象雷达检测会被动切换信道，表现为偶发瞬断 1–10 秒；36–48、149–161 属于非 DFS 信道，更稳。"
+                )
+            )
+        }
+        if (narrow5g && env != null && !dense5g) {
+            r.actions.add(
+                Action(
+                    "把 5G 频宽设为 80MHz", "小米 Wi-Fi App → Wi-Fi 设置 → 5G",
+                    "频宽从「自动 / 20 / 40MHz」改为 80MHz。${env.recommendNote}",
+                    "80MHz 是覆盖与速度的平衡点：隔墙比 160MHz 稳，速率又足够跑满千兆宽带。"
+                )
+            )
+        }
+        if (rateLow5g && !dense5g && !narrow5g) {
+            r.actions.add(
+                Action(
+                    "检查 5G 频宽与信道设置", "小米 Wi-Fi App → Wi-Fi 设置 → 5G",
+                    "确认频宽设为 80MHz（不要停在 20/40MHz 或自动降速）。${env?.recommendNote ?: ""}",
+                    "5G 信号强却只有 ${conn.linkSpeed}Mbps 协商速率，说明空口没跑满；固定 80MHz 并选干净信道通常能直接提速。"
+                )
+            )
+        }
+        if (securityBad && env != null) {
+            r.actions.add(
+                Action(
+                    if (env.securityKind == "open") "给 Wi-Fi 设置 WPA2/WPA3 密码" else "把 Wi-Fi 加密改为 WPA2/WPA3（AES）",
+                    "小米 Wi-Fi App → Wi-Fi 设置 → 加密方式",
+                    if (env.securityKind == "open") "加密方式选「WPA2/WPA3 个人版」并设置 12 位以上密码，不要选「不加密」；只支持 WPA2 的智能家居可开 WPA2 兼容模式。"
+                    else "加密方式改为 WPA2/WPA3（AES/CCMP），不要选 WEP 或 TKIP；如有智能家居连不上，打开 WPA2/WPA3 兼容模式。",
+                    "WEP / TKIP 等旧加密很容易被破解，还可能被邻居蹭网、拖慢网速；开放网络更是任何人都能接入。"
                 )
             )
         }
@@ -761,6 +968,16 @@ object Diagnosis {
                     "调完后再诊断一次对比", "本 App",
                     "每改一项就重新点一次「开始诊断」，看对应的问题是否消失。",
                     "一次只改一项，才能知道哪一步真正起了作用。"
+                )
+            )
+        }
+        if (v6Fail) {
+            r.extraActions.add(
+                Action(
+                    "IPv6 已分配但连不上：重启光猫 / 主路由，或在路由器关闭 IPv6",
+                    "光猫 + 小米主路由；小米 Wi-Fi App → IPv6 设置",
+                    "先断电重启光猫和主路由再测；仍然失败就在路由器里关闭 IPv6，只保留 IPv4 再观察。",
+                    "部分 App 会优先尝试 IPv6，失败后再回退 IPv4，表现为打开慢一拍或个别应用连不上；关闭 IPv6 不影响正常上网。"
                 )
             )
         }
@@ -957,11 +1174,36 @@ object Diagnosis {
                 }
             }
         }
+        r.env?.let { e ->
+            val sec = if (e.security.isNotEmpty()) "，加密方式：${e.security}" else ""
+            sb.append("信道环境：${e.band} 信道 ${e.channel}（${e.widthLabel}$sec），同频段周边 Wi-Fi ${e.totalSameBand} 个\n")
+            sb.append("  当前信道干扰：同信道 ${e.sameCount} 个，重叠信道 ${e.overlapCount} 个")
+            if (e.strongestRssi != 0) sb.append("，最强 ${e.strongestRssi}dBm")
+            sb.append("，当前干扰分 ${String.format(Locale.US, "%.1f", e.currentScore)}\n")
+            if (e.interferers.isEmpty()) {
+                sb.append("  当前信道未扫到明显干扰源\n")
+            } else {
+                sb.append("  干扰源：\n")
+                e.interferers.take(10).forEach { i ->
+                    val std = if (i.standard.isNotEmpty()) " ${i.standard}" else ""
+                    sb.append("    - ${i.name} ${i.rssi}dBm 信道${i.channel} ${i.widthMhz}MHz$std（${i.kind}，占带宽 ${i.overlapPct}%）\n")
+                }
+                if (e.interferers.size > 10) sb.append("    …另有 ${e.interferers.size - 10} 个较弱干扰源\n")
+            }
+            sb.append("  信道建议：${e.recommendNote}\n")
+        }
         s.net?.let { n ->
             val dnsText = n.dns.joinToString("，").ifEmpty { "无" }
-            sb.append("地址：${n.ip.ifEmpty { "-" }}/${n.prefixLength} → 网关 ${n.gateway.ifEmpty { "-" }}，DNS $dnsText\n")
-            sb.append("系统联网检测：${if (n.validated) "通过" else "未通过"}\n")
+            sb.append("地址：${n.ip.ifEmpty { "-" }}/${n.prefixLength} → 网关 ${n.gateway.ifEmpty { "-" }}，DNS $dnsText，MTU ${n.mtu}\n")
+            val v6Text = if (n.ipv6.isEmpty()) "未分配" else n.ipv6.joinToString("，")
+            sb.append("IPv6 地址：$v6Text\n")
+            val flags = buildString {
+                if (n.httpProxy.isNotEmpty()) append("，HTTP 代理 ${n.httpProxy}")
+                if (n.vpn) append("，VPN 已启用")
+            }
+            sb.append("系统联网检测：${if (n.validated) "通过" else "未通过"}${if (flags.isNotEmpty()) "（$flags）" else ""}\n")
         }
+        if (s.dnsHijack) sb.append("DNS 劫持检测：不存在的随机域名被解析出了地址（可疑）\n") else sb.append("DNS 劫持检测：正常（不存在的域名解析失败）\n")
         s.gatewayPing?.let {
             sb.append("手机→路由器：丢包 ${it.lossPct}%，平均 ${fmt(it.avgMs)}ms，抖动 ${fmt(it.jitterMs)}ms（${it.received}/${it.sent}）\n")
         }

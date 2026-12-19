@@ -200,6 +200,19 @@ object NetProbe {
     }
 
     /**
+     * DNS 劫持 / 异常检测：解析一个必定不存在的随机域名（.invalid 保留域名）。
+     * 正常 DNS 应返回 NXDOMAIN（抛 UnknownHostException）；如果反而返回了 IP，说明 DNS 被劫持/重定向。
+     */
+    fun dnsHijackCheck(): Boolean {
+        val host = "wd-check-${System.currentTimeMillis().toString(36)}.invalid"
+        return try {
+            InetAddress.getAllByName(host).isNotEmpty()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
      * 用 TTL=2 的 ping 探测第二跳路由：如果返回一个私网地址且不是当前网关，
      * 说明数据先到主路由、又经过光猫，即光猫和主路由都在做路由（双 NAT）。
      * 返回 null 表示无法判断（设备不支持 -t 等）。

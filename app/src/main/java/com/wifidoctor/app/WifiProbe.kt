@@ -18,7 +18,15 @@ data class ApInfo(
     val rssi: Int,
     val frequency: Int,
     val band: String,
-    val channel: Int
+    val channel: Int,
+    /** 频宽（MHz）：20/40/80/160/320；系统不支持或未知时为 0 */
+    val widthMhz: Int = 0,
+    /** 频段中心频率（ScanResult.centerFreq0），未知时为 0 */
+    val centerFreq: Int = 0,
+    /** Wi-Fi 标准（Wi-Fi 4/5/6/7），系统不支持时为空 */
+    val standard: String = "",
+    /** 能力描述（含加密方式），用于识别开放/WEP/TKIP 等弱加密 */
+    val capabilities: String = ""
 )
 
 /** 手机当前连接状态 */
@@ -42,7 +50,11 @@ data class NetConfig(
     val dns: List<String>,
     val mtu: Int,
     val validated: Boolean,
-    val ipv6: List<String> = emptyList()
+    val ipv6: List<String> = emptyList(),
+    /** 当前网络设置的 HTTP 代理（host:port），没有为空 */
+    val httpProxy: String = "",
+    /** 当前活动网络是否是 VPN */
+    val vpn: Boolean = false
 )
 
 object WifiProbe {
@@ -72,20 +84,33 @@ object WifiProbe {
     private fun manager(context: Context): WifiManager? =
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
 
+    private fun standardName(value: Int): String = when (value) {
+        ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4"
+        ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5"
+        ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6"
+        ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7"
+        ScanResult.WIFI_STANDARD_LEGACY -> "旧版 Wi-Fi"
+        else -> ""
+    }
+
     private fun standardName(info: WifiInfo): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ""
         return try {
-            when (info.wifiStandard) {
-                ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4"
-                ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5"
-                ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6"
-                ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7"
-                ScanResult.WIFI_STANDARD_LEGACY -> "旧版 Wi-Fi"
-                else -> ""
-            }
+            standardName(info.wifiStandard)
         } catch (_: Exception) {
             ""
         }
+    }
+
+    /** ScanResult.channelWidth 的整数枚举转成 MHz（API 30+；不直接引用高版本常量，避免旧系统崩溃） */
+    private fun widthMhzOf(value: Int): Int = when (value) {
+        0 -> 20
+        1 -> 40
+        2 -> 80
+        3 -> 160
+        4 -> 160 // 80+80
+        5 -> 320
+        else -> 0
     }
 
     @SuppressLint("MissingPermission")
@@ -135,6 +160,16 @@ object WifiProbe {
             .filterIsInstance<Inet6Address>()
             .filter { !it.isLinkLocalAddress && !it.isLoopbackAddress && !it.isAnyLocalAddress }
             .mapNotNull { it.hostAddress }
+        val proxy = try {
+            lp.httpProxy?.let { if (!it.host.isNullOrEmpty()) "${it.host}:${it.port}" else "" } ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+        val vpn = try {
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        } catch (_: Exception) {
+            false
+        }
 
         return NetConfig(
             ip = ipv4?.hostAddress ?: "",
@@ -143,7 +178,9 @@ object WifiProbe {
             dns = dns,
             mtu = lp.mtu,
             validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-            ipv6 = ipv6
+            ipv6 = ipv6,
+            httpProxy = proxy,
+            vpn = vpn
         )
     }
 
@@ -158,13 +195,29 @@ object WifiProbe {
         } ?: return emptyList()
 
         return results.map {
+            val width: Int
+            val center: Int
+            val std: String
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                width = try { widthMhzOf(it.channelWidth) } catch (_: Exception) { 0 }
+                center = try { it.centerFreq0 } catch (_: Exception) { 0 }
+                std = try { standardName(it.wifiStandard) } catch (_: Exception) { "" }
+            } else {
+                width = 0
+                center = 0
+                std = ""
+            }
             ApInfo(
                 ssid = it.SSID ?: "",
                 bssid = it.BSSID ?: "",
                 rssi = it.level,
                 frequency = it.frequency,
                 band = bandOf(it.frequency),
-                channel = channelOf(it.frequency)
+                channel = channelOf(it.frequency),
+                widthMhz = width,
+                centerFreq = center,
+                standard = std,
+                capabilities = it.capabilities ?: ""
             )
         }.sortedByDescending { it.rssi }
     }
