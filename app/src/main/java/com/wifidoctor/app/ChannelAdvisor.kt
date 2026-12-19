@@ -100,22 +100,24 @@ object ChannelAdvisor {
 
     private fun normMac(bssid: String): String = bssid.filter { it.isLetterOrDigit() }.uppercase(Locale.US)
 
-    /** MAC 前缀（前 5 字节，10 个十六进制字符）；格式不合法时返回空串 */
-    private fun prefixOf(bssid: String): String {
-        val n = normMac(bssid)
-        return if (n.length == 12) n.substring(0, 10) else ""
-    }
-
     /**
-     * 两个 BSSID 是否属于同一台路由器的不同 SSID（虚拟 AP）：
-     * 同一物理 AP 上的多个 SSID 通常共用同一 MAC 前缀，只有最后一个字节不同
-     * （例如 A4:BA:70:51:E0:A3 与 A4:BA:70:51:E0:A4，如 Deer_5G 与 Deer_IoT_5G）。
+     * 两个 BSSID 是否属于同一台路由器的不同虚拟 AP：
+     * 1) 共用前 5 字节、只有最后一个字节不同（如 A4:BA:70:51:E0:A3 与 …:A4，Deer_5G / Deer_IoT_5G 常见做法）；
+     * 2) 路由器派生 IoT / 访客 / 隐藏回程等虚拟 BSSID 时，可能改写第一个字节（如 A4→A6 的本地管理位）
+     *    甚至中间字节，但 OUI 后两字节与设备尾号（MAC 后两字节）保持不变，
+     *    例如 A6:BA:70:51:E0:A3、A2:BA:70:51:E0:A3 与 A4:BA:70:51:E0:A3 是同一台设备。
      * 它们共用同一套射频和信道，属于自己，不是周边干扰。
      */
     fun samePhysicalAp(a: String, b: String): Boolean {
-        val x = prefixOf(a)
-        val y = prefixOf(b)
-        return x.isNotEmpty() && x == y
+        val x = normMac(a)
+        val y = normMac(b)
+        if (x.length != 12 || y.length != 12) return false
+        if (x == y) return true
+        if (x.substring(0, 10) == y.substring(0, 10)) return true
+        // 规则 2：后 5 个字节完全一致，仅首字节的最低 3 位（本地管理位/虚拟编号）不同
+        if (x.substring(2) != y.substring(2)) return false
+        val diff = x.substring(0, 2).toInt(16) xor y.substring(0, 2).toInt(16)
+        return (diff and 0xF8) == 0
     }
 
     /** 常见频段后缀；去掉后得到 SSID 的主名（例如 Deer_5G → Deer） */
@@ -154,41 +156,41 @@ object ChannelAdvisor {
         return next == '_' || next == '-' || next == '.' || next == ' ' || next == '(' || next == '@'
     }
 
-    /** 扫描到的 AP 是否属于自家网络：同物理 AP 的其它 SSID、同 SSID 的 mesh 节点、或自家 SSID 家族 */
-    fun isOwnAp(ap: ApInfo, conn: ConnInfo, ownPrefixes: Set<String>): Boolean {
-        if (ap.bssid.isNotEmpty() && ap.bssid.equals(conn.bssid, ignoreCase = true)) return true
-        if (ap.bssid.isNotEmpty() && isOwnBssid(ap.bssid, ownPrefixes)) return true
-        if (ap.band == conn.band && sameSsidFamily(conn.ssid, ap.ssid)) return true
-        return false
-    }
-
     /**
-     * 自家网络的 BSSID 前缀集合：
-     * 1) 当前连接的 AP 前缀（覆盖同一台路由器的其它 SSID）；
-     * 2) 与当前 SSID 同名、但 BSSID 不同的其它节点（mesh 次节点，如次卧 AX3000T 的 Deer_5G）的前缀，
-     *    用于顺带排除该节点上的 IoT 等其它 SSID；
-     * 3) 与当前 SSID 同属一个命名家族（如 Deer_IoT_5G）的 AP 前缀，即使它的虚拟 BSSID 前缀不同。
+     * 自家网络的已知 BSSID 集合（规范化 MAC）：
+     * 1) 当前连接的 AP；
+     * 2) 与当前 SSID 同名、但 BSSID 不同的其它节点（mesh 次节点，如次卧 AX3000T 的 Deer_5G）；
+     * 3) 与当前 SSID 同属一个命名家族（如 Deer_IoT_5G）的 AP，即使虚拟 BSSID 不共用前缀；
+     * 4) 与以上任一 BSSID 属于同一物理设备的虚拟 BSSID（如隐藏回程 SSID、IoT 虚拟 AP）。
      */
-    fun ownNetworkPrefixes(conn: ConnInfo?, aps: List<ApInfo>): Set<String> {
+    fun ownBssids(conn: ConnInfo?, aps: List<ApInfo>): Set<String> {
         val out = HashSet<String>()
         if (conn == null) return out
-        prefixOf(conn.bssid).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        val seed = normMac(conn.bssid)
+        if (seed.length == 12) out.add(seed)
         if (conn.ssid.isNotBlank()) {
             aps.forEach { ap ->
-                if (ap.bssid.isEmpty() || ap.bssid.equals(conn.bssid, ignoreCase = true)) return@forEach
+                val n = normMac(ap.bssid)
+                if (n.length != 12) return@forEach
                 val sameName = ap.ssid == conn.ssid
                 val family = ap.band == conn.band && sameSsidFamily(conn.ssid, ap.ssid)
-                if (sameName || family) {
-                    prefixOf(ap.bssid).takeIf { it.isNotEmpty() }?.let { out.add(it) }
-                }
+                if (sameName || family) out.add(n)
             }
         }
+        // 同一物理设备的其它虚拟 BSSID（含隐藏 SSID）一并纳入
+        val known = out.toList()
+        val extra = aps.map { normMac(it.bssid) }
+            .filter { n -> n.length == 12 && known.any { k -> samePhysicalAp(n, k) } }
+        out.addAll(extra)
         return out
     }
 
-    fun isOwnBssid(bssid: String, prefixes: Set<String>): Boolean {
-        val p = prefixOf(bssid)
-        return p.isNotEmpty() && prefixes.contains(p)
+    /** 扫描到的 AP 是否属于自家网络：自家 SSID 家族，或与任一自家 BSSID 属于同一物理设备 */
+    fun isOwnAp(ap: ApInfo, conn: ConnInfo, ownBssids: Set<String>): Boolean {
+        if (ap.band == conn.band && sameSsidFamily(conn.ssid, ap.ssid)) return true
+        val n = normMac(ap.bssid)
+        if (n.length != 12) return false
+        return ownBssids.any { k -> samePhysicalAp(n, k) }
     }
 
     private fun freqOf(band: String, ch: Int): Int =
@@ -313,16 +315,17 @@ object ChannelAdvisor {
         // 1) 同一台路由器的其它 SSID（如 Deer_5G 旁边的 Deer_IoT_5G）：共用同一射频与信道；
         // 2) 同一网络的 mesh 节点（与当前 SSID 同名、BSSID 不同，如次卧 AX3000T 广播的 Deer_5G）及其它 SSID；
         // 3) 与当前 SSID 同属一个命名家族的虚拟 SSID（如 Deer_IoT_5G、Deer_Guest），它们的虚拟 BSSID
-        //    有时并不共用 MAC 前缀，所以不能只看 BSSID。
+        //    有时并不共用 MAC 前缀，所以不能只看 BSSID；
+        // 4) 与自家 BSSID 属于同一物理设备的虚拟 BSSID（如隐藏回程 SSID）。
         // 这些都属于自家，不算周边干扰，也不参与干扰评分与推荐信道打分。
-        val ownPrefixes = ownNetworkPrefixes(conn, aps)
-        val foreignAps = aps.filter { !isOwnAp(it, conn, ownPrefixes) }
+        val ownMacs = ownBssids(conn, aps)
+        val foreignAps = aps.filter { !isOwnAp(it, conn, ownMacs) }
         val ownOtherSsids = aps
             .filter {
                 it.band == band && it.bssid.isNotEmpty() &&
                     !it.bssid.equals(conn.bssid, ignoreCase = true) &&
                     it.ssid != conn.ssid &&
-                    (isOwnBssid(it.bssid, ownPrefixes) || sameSsidFamily(conn.ssid, it.ssid))
+                    isOwnAp(it, conn, ownMacs)
             }
             .map { it.ssid.ifBlank { "隐藏网络" } }
             .distinct()

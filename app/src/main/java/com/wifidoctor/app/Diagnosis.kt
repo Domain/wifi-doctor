@@ -136,11 +136,11 @@ object Diagnosis {
 
         // 周边同频 / 重叠信道统计：2.4G 的 40MHz 频宽会占用 1–5 共 5 个信道，邻居在相邻信道也会互相干扰
         // 自家网络（同一台路由器的其它 SSID、同 SSID 的 mesh 节点及其它 SSID）共用自家射频，不算周边干扰
-        val ownPrefixes = ChannelAdvisor.ownNetworkPrefixes(conn, s.aps)
+        val ownBssids = ChannelAdvisor.ownBssids(conn, s.aps)
         val bandAps = if (conn.channel > 0) {
             s.aps.filter {
                 it.band == conn.band && it.rssi >= -78 &&
-                    !ChannelAdvisor.isOwnAp(it, conn, ownPrefixes)
+                    !ChannelAdvisor.isOwnAp(it, conn, ownBssids)
             }
         } else emptyList()
         val sameChannelAps = if (conn.channel > 0) bandAps.filter { it.channel == conn.channel } else emptyList()

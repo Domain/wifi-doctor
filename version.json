@@ -1,12 +1,12 @@
 {
-  "versionCode": 12,
-  "versionName": "3.8",
+  "versionCode": 13,
+  "versionName": "3.9",
   "publishedAt": "2026-12-19",
-  "notes": "1. 修复自家 IoT 虚拟 SSID（如 Deer_IoT_5G）仍被当成外部干扰的问题：这类 SSID 的虚拟 BSSID 不一定和主 SSID 共用 MAC 前缀，现在同时按「SSID 主名家族」识别（Deer_5G → Deer、Deer_IoT_5G、Deer_Guest 等），一并计入自家网络。\n2. 自家 SSID 家族不再计入干扰源、同信道/重叠计数、干扰分与信道推荐，信道环境卡片与文本报告在「同一路由器的其它 SSID」里单独说明。\n3. 2.4G 的自家 IoT 虚拟 SSID 同样不再误报拥堵。",
+  "notes": "1. 继续修正「同一台路由器」识别：路由器为 IoT / 访客 / 隐藏回程等虚拟 AP 派生 BSSID 时，可能改写 MAC 首字节（如 A4:BA:70:51:E0:A3 → A6:BA:70:51:E0:A3）或只改末字节；现在按「同一物理设备」识别，这些虚拟 BSSID（含隐藏网络 SSID）都归为自家网络，不再计入干扰源、干扰计数、干扰分与信道推荐。\n2. 信道环境卡片与文本报告会在「同一路由器的其它 SSID」里列出这些自动识别的虚拟 SSID（含隐藏网络），并注明共享该信道不算干扰。\n3. 真实邻居仍按原规则统计：只有不属于自家设备的周边 Wi-Fi 才会触发 5G 信道干扰提示。",
   "apkUrls": [
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.8/wifi-doctor-3.8.apk"
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.9/wifi-doctor-3.9.apk"
   ],
   "pageUrl": "https://github.com/Domain/wifi-doctor/releases",
-  "sha256": "11cd0a0c95087057e06eb516f00245de4755b8752d34fcc2ff0100da9d1ca16b",
-  "size": 756849
+  "sha256": "74ca2abbc46e9a4872819e2db02b2bcd0c3c368b43c70fb50e8e94d43751df5a",
+  "size": 757013
 }
