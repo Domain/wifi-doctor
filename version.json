@@ -1,12 +1,12 @@
 {
-  "versionCode": 10,
-  "versionName": "3.6",
+  "versionCode": 11,
+  "versionName": "3.7",
   "publishedAt": "2026-12-19",
-  "notes": "1. 修复同一台路由器广播多个 SSID（如 Deer_5G 与 Deer_IoT_5G）被误判为「5G 同信道干扰」的问题：同一物理 AP 的其它 SSID 共享射频与信道，不再计入干扰源、干扰数量与干扰分。\n2. 信道评分与推荐信道同步排除自家路由器的其它 SSID，不再被自家强信号带偏。\n3. 信道环境卡片、文本报告与保存的数据会单独注明「同一路由器的其它 SSID：…（共享该信道，不算干扰）」。",
+  "notes": "1. 进一步排除自家网络：同一网络的 mesh 节点（同 SSID 不同 BSSID，如次卧 AX3000T 广播的 Deer_5G）及其上的其它 SSID 不再计入干扰源、干扰分和信道推荐。\n2. 新增 mesh 漫游粘滞检测：附近有同一网络节点信号明显更强（≥12dB）却还连着较远节点时，给出提示和切换步骤。\n3. 干扰源列表补充 BSSID 尾号，信道环境卡片与文本报告单独列出「同一网络的其它节点（属自家网络，不算干扰）」。\n4. 修复自家节点干扰导致推荐到 DFS 信道的问题，建议优先落在非 DFS 的干净频段。",
   "apkUrls": [
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.6/wifi-doctor-3.6.apk"
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.7/wifi-doctor-3.7.apk"
   ],
   "pageUrl": "https://github.com/Domain/wifi-doctor/releases",
-  "sha256": "d5465ddd7b819c5284db4aa487aa78b49fef5b2f2feff6196441fea4c6fc7157",
-  "size": 752405
+  "sha256": "367d1f782e319db70b695a13ac55ea723a6a3ffa0c0219ac2c71eee98704e35f",
+  "size": 755637
 }

@@ -135,12 +135,12 @@ object Diagnosis {
         val gatewayOutage = monEvents.any { it.gatewayDown }
 
         // 周边同频 / 重叠信道统计：2.4G 的 40MHz 频宽会占用 1–5 共 5 个信道，邻居在相邻信道也会互相干扰
-        // 同一台路由器的其它 SSID（如 Deer_5G 与 Deer_IoT_5G）共用同一套射频和信道，属于自己，不算周边干扰
+        // 自家网络（同一台路由器的其它 SSID、同 SSID 的 mesh 节点及其它 SSID）共用自家射频，不算周边干扰
+        val ownPrefixes = ChannelAdvisor.ownNetworkPrefixes(conn, s.aps)
         val bandAps = if (conn.channel > 0) {
             s.aps.filter {
                 it.band == conn.band && it.rssi >= -78 &&
-                    !it.bssid.equals(conn.bssid, ignoreCase = true) &&
-                    !ChannelAdvisor.samePhysicalAp(it.bssid, conn.bssid)
+                    !ChannelAdvisor.isOwnBssid(it.bssid, ownPrefixes)
             }
         } else emptyList()
         val sameChannelAps = if (conn.channel > 0) bandAps.filter { it.channel == conn.channel } else emptyList()
@@ -163,6 +163,9 @@ object Diagnosis {
         val env = ChannelAdvisor.analyze(conn, s.aps)
         r.env = env
         val dnsHijacked = s.dnsHijack
+        // 漫游粘滞：同一位置扫到同一网络（同 SSID）的另一个节点明显更强，但手机还连着当前节点
+        val meshPeer = env?.meshPeers?.firstOrNull()
+        val stickyNode = meshPeer != null && meshPeer.rssi - conn.rssi >= 12
 
         // ---------- 1. 地址 / DHCP ----------
         val dhcpBroken = net == null || net.ip.isEmpty() || net.ip.startsWith("169.254.") || net.gateway.isEmpty()
@@ -520,6 +523,18 @@ object Diagnosis {
             }
         }
 
+        // ---------- 8a. mesh 节点漫游粘滞 ----------
+        if (stickyNode && meshPeer != null) {
+            val gap = meshPeer.rssi - conn.rssi
+            val curNode = if (s.nodeName.isNotEmpty()) "「${s.nodeName}」" else "当前接入点"
+            r.findings.add(
+                Finding(
+                    Level.WARN, "附近有更强的同一网络节点，但手机还连着较远的那个",
+                    "手机当前连的是 ${curNode}（${conn.ssid}，${conn.rssi}dBm），但同一位置扫到同一网络的另一个节点（BSSID …${meshPeer.bssid.takeLast(8)}，信道 ${meshPeer.channel}，${meshPeer.widthMhz}MHz）信号 ${meshPeer.rssi}dBm，比当前强 ${gap}dB。手机很可能还“粘”在原节点上没切过去（漫游粘滞），并不是没有更好的信号。"
+                )
+            )
+        }
+
         // ---------- 8b. 5G DFS / 频宽 / 协商速率 / 加密方式 ----------
         if (is5g && env != null) {
             if (ChannelAdvisor.isDfs5g(conn.channel)) {
@@ -731,6 +746,19 @@ object Diagnosis {
         }
         // 已确认是光猫 NAT 会话问题（ping 通、只有 TCP 超时）时，先重启光猫/改桥接，不要被 2.4G 建议抢到前面
         if (needSwitch5g && !natPattern) addSwitch5gAction()
+
+        // 手机粘在较远的节点上，而同一网络有强得多的节点：先让手机切过去
+        if (stickyNode && meshPeer != null && !natPattern) {
+            val curNode = if (s.nodeName.isNotEmpty()) "「${s.nodeName}」" else "当前节点"
+            r.actions.add(
+                Action(
+                    "让手机切到附近更强的 mesh 节点（BSSID …${meshPeer.bssid.takeLast(8)}）",
+                    "手机 WLAN 设置（不用改路由器）",
+                    "关闭手机 Wi-Fi 再打开，或走到更近的节点旁重连；回首页点连接卡片的「节点」行，确认 BSSID 变成 …${meshPeer.bssid.takeLast(8)}（信号 ${meshPeer.rssi}dBm）。如果总是粘着不切，在小米 Wi-Fi App 里确认该节点在线且为「有线连接」，并可尝试重启该节点。",
+                    "同一网络的节点之间会共用信道，手机连着较远的 ${curNode}（${conn.rssi}dBm）而不是近处节点（${meshPeer.rssi}dBm），速率和延迟都会明显吃亏；切过去后信号通常能好 ${meshPeer.rssi - conn.rssi}dB。"
+                )
+            )
+        }
 
         // ---------- Mesh 节点位置 / 切换 ----------
         var meshAdded = false
@@ -1188,13 +1216,20 @@ object Diagnosis {
             if (e.sameApSsids.isNotEmpty()) {
                 sb.append("  同一路由器的其它 SSID：${e.sameApSsids.joinToString("、")}（共享该信道，不计入干扰）\n")
             }
+            if (e.meshPeers.isNotEmpty()) {
+                val peers = e.meshPeers.joinToString("、") {
+                    "BSSID …${it.bssid.takeLast(8)} ${it.rssi}dBm 信道 ${it.channel} ${it.widthMhz}MHz"
+                }
+                sb.append("  同一网络的其它节点（mesh）：${peers}（属自家网络，不计入干扰）\n")
+            }
             if (e.interferers.isEmpty()) {
                 sb.append("  当前信道未扫到明显干扰源\n")
             } else {
                 sb.append("  干扰源：\n")
                 e.interferers.take(10).forEach { i ->
                     val std = if (i.standard.isNotEmpty()) " ${i.standard}" else ""
-                    sb.append("    - ${i.name} ${i.rssi}dBm 信道${i.channel} ${i.widthMhz}MHz$std（${i.kind}，占带宽 ${i.overlapPct}%）\n")
+                    val tailBssid = if (i.bssid.isNotEmpty()) " BSSID …${i.bssid.takeLast(8)}" else ""
+                    sb.append("    - ${i.name} ${i.rssi}dBm 信道${i.channel} ${i.widthMhz}MHz$std（${i.kind}，占带宽 ${i.overlapPct}%）$tailBssid\n")
                 }
                 if (e.interferers.size > 10) sb.append("    …另有 ${e.interferers.size - 10} 个较弱干扰源\n")
             }

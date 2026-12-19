@@ -42,6 +42,15 @@ object ChannelAdvisor {
         val overlapPct: Int
     )
 
+    /** 同一网络的其它节点（同 SSID、不同 BSSID，如 mesh 次节点）：属自家网络，不算周边干扰 */
+    data class MeshPeer(
+        val bssid: String,
+        val rssi: Int,
+        val channel: Int,
+        val widthMhz: Int,
+        val standard: String
+    )
+
     data class BandPlan(
         val band: String,
         val channel: Int,
@@ -73,7 +82,9 @@ object ChannelAdvisor {
         /** 当前信道/频宽是否已经就是推荐配置 */
         val currentOk: Boolean,
         /** 同一台路由器的其它 SSID 名称（共享信道，不计入干扰源与评分） */
-        val sameApSsids: List<String> = emptyList()
+        val sameApSsids: List<String> = emptyList(),
+        /** 同一网络的其它节点（同 SSID 不同 BSSID，如 mesh 次节点；属自家网络，不计入干扰） */
+        val meshPeers: List<MeshPeer> = emptyList()
     )
 
     private data class Candidate(
@@ -89,6 +100,12 @@ object ChannelAdvisor {
 
     private fun normMac(bssid: String): String = bssid.filter { it.isLetterOrDigit() }.uppercase(Locale.US)
 
+    /** MAC 前缀（前 5 字节，10 个十六进制字符）；格式不合法时返回空串 */
+    private fun prefixOf(bssid: String): String {
+        val n = normMac(bssid)
+        return if (n.length == 12) n.substring(0, 10) else ""
+    }
+
     /**
      * 两个 BSSID 是否属于同一台路由器的不同 SSID（虚拟 AP）：
      * 同一物理 AP 上的多个 SSID 通常共用同一 MAC 前缀，只有最后一个字节不同
@@ -96,9 +113,36 @@ object ChannelAdvisor {
      * 它们共用同一套射频和信道，属于自己，不是周边干扰。
      */
     fun samePhysicalAp(a: String, b: String): Boolean {
-        val x = normMac(a)
-        val y = normMac(b)
-        return x.length == 12 && y.length == 12 && x.substring(0, 10) == y.substring(0, 10)
+        val x = prefixOf(a)
+        val y = prefixOf(b)
+        return x.isNotEmpty() && x == y
+    }
+
+    /**
+     * 自家网络的 BSSID 前缀集合：
+     * 1) 当前连接的 AP 前缀（覆盖同一台路由器的其它 SSID）；
+     * 2) 与当前 SSID 同名、但 BSSID 不同的其它节点（mesh 次节点，如次卧 AX3000T 的 Deer_5G）的前缀，
+     *    用于顺带排除该节点上的 IoT 等其它 SSID。
+     */
+    fun ownNetworkPrefixes(conn: ConnInfo?, aps: List<ApInfo>): Set<String> {
+        val out = HashSet<String>()
+        if (conn == null) return out
+        prefixOf(conn.bssid).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        if (conn.ssid.isNotBlank()) {
+            aps.forEach { ap ->
+                if (ap.ssid == conn.ssid && ap.bssid.isNotEmpty() &&
+                    !ap.bssid.equals(conn.bssid, ignoreCase = true)
+                ) {
+                    prefixOf(ap.bssid).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                }
+            }
+        }
+        return out
+    }
+
+    fun isOwnBssid(bssid: String, prefixes: Set<String>): Boolean {
+        val p = prefixOf(bssid)
+        return p.isNotEmpty() && prefixes.contains(p)
     }
 
     private fun freqOf(band: String, ch: Int): Int =
@@ -170,12 +214,12 @@ object ChannelAdvisor {
         span: IntArray,
         candWidth: Int,
         aps: List<ApInfo>,
-        excludeBssid: String
+        ownPrefixes: Set<String>
     ): Double {
         var sum = 0.0
         for (ap in aps) {
             if (ap.band != band || ap.bssid.isEmpty()) continue
-            if (excludeBssid.isNotEmpty() && samePhysicalAp(ap.bssid, excludeBssid)) continue
+            if (isOwnBssid(ap.bssid, ownPrefixes)) continue
             if (ap.rssi < SCORE_MIN_RSSI) continue
             val ov = overlapMhz(span, apSpan(band, ap))
             if (ov <= 0) continue
@@ -221,18 +265,33 @@ object ChannelAdvisor {
         val widthLabel = if (widthKnown) "${width}MHz" else "约 ${width}MHz（推测）"
         val span = mySpan(band, conn.channel, width, myAp)
 
-        // 同一台路由器的其它 SSID（如 Deer_5G 旁边的 Deer_IoT_5G）：共用同一射频与信道，不算干扰
+        // 自家网络识别：
+        // 1) 同一台路由器的其它 SSID（如 Deer_5G 旁边的 Deer_IoT_5G）：共用同一射频与信道；
+        // 2) 同一网络的 mesh 节点（与当前 SSID 同名、BSSID 不同，如次卧 AX3000T 广播的 Deer_5G）及其它 SSID。
+        // 这些都属于自家，不算周边干扰，也不参与干扰评分与推荐信道打分。
+        val ownPrefixes = ownNetworkPrefixes(conn, aps)
         val ownOtherSsids = aps
             .filter {
                 it.band == band && it.bssid.isNotEmpty() &&
                     !it.bssid.equals(conn.bssid, ignoreCase = true) &&
-                    samePhysicalAp(it.bssid, conn.bssid)
+                    it.ssid != conn.ssid && isOwnBssid(it.bssid, ownPrefixes)
             }
             .map { it.ssid.ifBlank { "隐藏网络" } }
             .distinct()
+        val meshPeers = if (conn.ssid.isNotBlank()) {
+            aps.filter {
+                it.band == band && it.bssid.isNotEmpty() && it.ssid == conn.ssid &&
+                    !it.bssid.equals(conn.bssid, ignoreCase = true) && it.rssi >= MIN_RSSI
+            }.map {
+                MeshPeer(
+                    bssid = it.bssid, rssi = it.rssi, channel = it.channel,
+                    widthMhz = if (it.widthMhz > 0) it.widthMhz else 20, standard = it.standard
+                )
+            }.sortedByDescending { it.rssi }
+        } else emptyList()
         val neighbors = aps.filter {
             it.band == band && it.bssid.isNotEmpty() &&
-                !samePhysicalAp(it.bssid, conn.bssid) && it.rssi >= MIN_RSSI
+                !isOwnBssid(it.bssid, ownPrefixes) && it.rssi >= MIN_RSSI
         }
         val interferers = neighbors.mapNotNull { ap ->
             val ov = overlapMhz(span, apSpan(band, ap))
@@ -255,18 +314,18 @@ object ChannelAdvisor {
         val overlapCount = interferers.size - sameCount
         val strongest = interferers.maxOfOrNull { it.rssi } ?: 0
         val security = securityOf(myAp?.capabilities ?: "")
-        val currentScore = scoreSpan(band, span, max(1, width), aps, conn.bssid)
+        val currentScore = scoreSpan(band, span, max(1, width), aps, ownPrefixes)
 
         val cands: List<Candidate> = if (band == "2.4G") {
             listOf(1, 6, 11).map { ch ->
-                val s = scoreSpan(band, spanForBlock(band, ch, 20), 20, aps, conn.bssid)
+                val s = scoreSpan(band, spanForBlock(band, ch, 20), 20, aps, ownPrefixes)
                 Candidate(ch, 20, ch.toString(), false, s, s)
             }
         } else {
             BLOCKS_80.map { pair ->
                 val start = pair.first[0]
                 val label = pair.second
-                val s = scoreSpan(band, spanForBlock(band, start, 80), 80, aps, conn.bssid)
+                val s = scoreSpan(band, spanForBlock(band, start, 80), 80, aps, ownPrefixes)
                 val dfs = isDfs5g(start)
                 Candidate(start, 80, label, dfs, s, round1(s + if (dfs) DFS_PENALTY else 0.0))
             }
@@ -293,9 +352,14 @@ object ChannelAdvisor {
         } else {
             "5G 建议 80MHz + 信道 ${chosen.span}（干扰分 ${fmt(chosen.rawScore)}，${if (chosen.dfs) "属 DFS 雷达信道" else "非 DFS"}）"
         }
-        val ownNote = if (ownOtherSsids.isNotEmpty()) {
-            "同一路由器的其它 SSID（${ownOtherSsids.joinToString("、")}）共享该信道，不算干扰；"
-        } else ""
+        val ownNote = buildString {
+            if (ownOtherSsids.isNotEmpty()) {
+                append("同一路由器的其它 SSID（${ownOtherSsids.joinToString("、")}）共享该信道，不算干扰；")
+            }
+            if (meshPeers.isNotEmpty()) {
+                append("同一网络还有节点（${meshPeers.joinToString("、") { "BSSID …${it.bssid.takeLast(8)} ${it.rssi}dBm" }}）在 ${band} 上，属自家 mesh，不算外部干扰；")
+            }
+        }
         val note: String = if (neighbors.isEmpty()) {
             "$recTitle；${ownNote}周边暂时没扫到其它 ${band} Wi-Fi，保持当前设置即可。"
         } else {
@@ -328,7 +392,8 @@ object ChannelAdvisor {
             recommendScore = chosen.rawScore,
             recommendNote = note,
             currentOk = currentOk,
-            sameApSsids = ownOtherSsids
+            sameApSsids = ownOtherSsids,
+            meshPeers = meshPeers
         )
     }
 }
