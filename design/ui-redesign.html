@@ -1,0 +1,1326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiFi 医生 · 界面重塑提案 v3.0</title>
+<style>
+/* ============ 提案页 · 设计变量 ============ */
+:root{
+  --paper:#F1EEE5;
+  --paper-2:#E9E5D8;
+  --card:#F8F6EF;
+  --ink:#14231E;
+  --ink-2:#4E5F58;
+  --ink-3:#8B968F;
+  --line:#D6D0BF;
+  --line-soft:#E2DDCF;
+  --green:#0F6B52;
+  --green-deep:#0B4A3A;
+  --mint:#2FBE8F;
+  --mint-soft:#DDF2E8;
+  --clay:#C9583C;
+  --amber:#B8730A;
+  --red:#C63C33;
+  --display:"Source Han Serif SC","Noto Serif SC","Songti SC","STSong","SimSun",serif;
+  --sans:"MiSans","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+
+  /* 应用内 token（与 UiKit.kt Palette 一一对应） */
+  --a-bg:#F2F5F1;
+  --a-ink:#14231E;
+  --a-ink2:#5C6F67;
+  --a-ink3:#8C9C95;
+  --a-line:#E4EBE6;
+  --a-soft:#F3F6F3;
+  --a-primary:#0F6B52;
+  --a-primary-soft:#E2F1EA;
+  --a-good:#1B9468;
+  --a-good-soft:#E3F4EC;
+  --a-warn:#B8730A;
+  --a-warn-soft:#FCF0DA;
+  --a-bad:#C63C33;
+  --a-bad-soft:#FAE8E5;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:
+    radial-gradient(1100px 600px at 88% -6%, rgba(47,190,143,.13), transparent 60%),
+    radial-gradient(900px 500px at -8% 18%, rgba(201,88,60,.07), transparent 55%),
+    var(--paper);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.7;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:"";
+  position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    linear-gradient(to right, rgba(20,35,30,.035) 1px, transparent 1px);
+  background-size:calc(100% / 12) 100%;
+  mask-image:linear-gradient(to bottom, rgba(0,0,0,.5), transparent 22%);
+}
+.wrap{max-width:1240px;margin:0 auto;padding:0 40px;position:relative;z-index:1}
+a{color:inherit}
+::selection{background:rgba(47,190,143,.28)}
+
+/* ============ 顶部 ============ */
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:26px 0 22px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+.topbar .tb-brand{display:flex;align-items:center;gap:10px;letter-spacing:.08em;font-family:var(--sans);font-weight:600;font-size:12.5px;color:var(--ink);text-transform:none}
+.topbar .tb-brand svg{width:24px;height:24px;border-radius:7px}
+
+.masthead{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:48px;align-items:center;padding:56px 0 64px}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--green);margin-bottom:22px}
+.eyebrow::before{content:"";width:26px;height:1px;background:var(--green)}
+.masthead h1{font-family:var(--display);font-weight:700;font-size:clamp(42px,5.6vw,76px);line-height:1.12;letter-spacing:.005em;margin:0 0 24px}
+.masthead h1 em{font-style:normal;color:var(--green);position:relative;white-space:nowrap}
+.masthead h1 em::after{content:"";position:absolute;left:0;right:0;bottom:.06em;height:.09em;background:var(--mint);opacity:.55;border-radius:2px;z-index:-1}
+.lead{font-size:16px;line-height:1.85;color:var(--ink-2);max-width:30em;margin:0 0 28px}
+.meta-chips{display:flex;flex-wrap:wrap;gap:8px}
+.meta-chips span{font-family:var(--mono);font-size:11px;letter-spacing:.02em;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:rgba(248,246,239,.55)}
+
+.icon-stage{
+  position:relative;border-radius:30px;padding:42px 36px 34px;overflow:hidden;color:#fff;
+  background:
+    radial-gradient(circle at 78% 12%, rgba(143,242,204,.28), transparent 46%),
+    radial-gradient(circle at 10% 100%, rgba(7,62,48,.9), transparent 60%),
+    linear-gradient(150deg,#0E5F49,#0A4436 62%,#07382C);
+  box-shadow:0 40px 60px -36px rgba(10,60,47,.65), inset 0 1px 0 rgba(255,255,255,.1);
+}
+.icon-stage::before,.icon-stage::after{content:"";position:absolute;border-radius:50%;border:1px solid rgba(255,255,255,.09);pointer-events:none}
+.icon-stage::before{width:470px;height:470px;right:-160px;top:-200px}
+.icon-stage::after{width:640px;height:640px;right:-240px;top:-280px}
+.icon-stage .stage-kicker{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.62);position:relative}
+.icon-stage .big-icon{display:flex;justify-content:center;padding:26px 0 22px;position:relative}
+.icon-stage .big-icon svg{width:min(214px,64%);height:auto;filter:drop-shadow(0 26px 30px rgba(3,28,21,.55)) drop-shadow(0 2px 0 rgba(255,255,255,.12));border-radius:44px}
+.icon-stage .stage-cap{position:relative;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-top:1px solid rgba(255,255,255,.14);padding-top:16px}
+.icon-stage .stage-cap b{display:block;font-size:16px;font-weight:600;letter-spacing:.01em}
+.icon-stage .stage-cap span{display:block;font-size:12px;color:rgba(255,255,255,.62);margin-top:3px}
+.icon-stage .stage-tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;color:#9AF2CE;border:1px solid rgba(154,242,206,.35);border-radius:999px;padding:5px 11px;white-space:nowrap}
+
+/* ============ 章节 ============ */
+section{padding:64px 0 10px}
+.sec-head{display:flex;gap:26px;align-items:flex-start;border-top:1px solid var(--ink);padding-top:20px;margin-bottom:38px}
+.sec-no{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--green);padding-top:12px;min-width:34px}
+.sec-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px}
+.sec-head h2{font-family:var(--display);font-weight:700;font-size:clamp(28px,3.4vw,44px);line-height:1.22;letter-spacing:.005em;margin:0}
+.sec-lead{font-size:15px;line-height:1.85;color:var(--ink-2);max-width:42em;margin:-18px 0 34px;padding-left:60px}
+@media (max-width:820px){.sec-lead{padding-left:0}}
+
+/* ---------- 01 策略 ---------- */
+.principles{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+.principle{padding:28px 28px 30px 0}
+.principle + .principle{border-left:1px solid var(--line-soft);padding-left:28px}
+.principle .p-no{font-family:var(--display);font-size:38px;line-height:1;color:var(--green);opacity:.9}
+.principle h3{font-size:17px;font-weight:700;margin:16px 0 8px;letter-spacing:.01em}
+.principle p{margin:0;font-size:13.5px;line-height:1.85;color:var(--ink-2)}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:34px}
+.cmp{border-radius:22px;padding:24px 24px 22px;position:relative}
+.cmp .cmp-label{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.cmp .cmp-label i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.cmp.old{background:repeating-linear-gradient(135deg,#ECE8DC 0 10px,#E8E4D7 10px 20px);border:1px dashed #C9C2AE}
+.cmp.old .cmp-label{color:var(--clay)} .cmp.old .cmp-label i{background:var(--clay)}
+.cmp.old .old-paper{background:#FBF9F3;border:1px solid #D9D3C1;border-radius:12px;padding:16px 17px;font-size:11.5px;line-height:1.8;color:#3B4A44;box-shadow:0 12px 20px -16px rgba(20,35,30,.4)}
+.cmp.old .old-paper b{font-weight:700;color:var(--ink)}
+.cmp.old .old-paper .dim{color:#7B8880}
+.cmp.old .old-note{margin:14px 0 0;font-size:12.5px;color:var(--ink-2);line-height:1.7}
+.cmp.new{background:var(--card);border:1px solid var(--line)}
+.cmp.new .cmp-label{color:var(--green)} .cmp.new .cmp-label i{background:var(--green)}
+.flow-mini{display:flex;flex-direction:column;gap:10px}
+.flow-mini .fm{border-radius:14px;padding:11px 13px;background:#fff;border:1px solid var(--line-soft);display:flex;align-items:center;gap:11px}
+.flow-mini .fm .k{font-family:var(--mono);font-size:10px;color:var(--ink-3);letter-spacing:.08em;flex:none;width:52px}
+.flow-mini .fm b{font-size:13px;font-weight:600}
+.flow-mini .fm small{display:block;font-size:11.5px;color:var(--ink-2);margin-top:1px;font-weight:400}
+.flow-mini .fm.res{background:linear-gradient(180deg,#FDF1EF,#FAE8E5);border-color:#F0C9C4}
+.flow-mini .fm.res .dot{width:22px;height:22px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;flex:none}
+.flow-mini .fm.s1 b{color:var(--green)}
+.mini-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:1}
+.mini-tiles span{font-size:10.5px;text-align:center;padding:5px 2px;border-radius:8px;background:var(--a-good-soft);color:var(--a-good);font-weight:600}
+.mini-tiles span.x{background:var(--a-bad-soft);color:var(--a-bad)}
+.cmp.new .old-note{margin:14px 0 0;font-size:12.5px;color:var(--ink-2);line-height:1.7}
+
+/* ---------- 02 原型 ---------- */
+.proto{display:grid;grid-template-columns:384px minmax(0,1fr);gap:56px;align-items:start}
+.proto-left{position:sticky;top:24px}
+.proto-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
+.seg{display:inline-flex;background:#E7E2D4;border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;font-family:var(--sans);font-size:12px;font-weight:600;color:var(--ink-2);padding:7px 14px;border-radius:999px;cursor:pointer;transition:all .2s ease}
+.seg button.on{background:#fff;color:var(--green);box-shadow:0 2px 6px rgba(20,35,30,.12)}
+.ghost-btn{border:1px solid var(--line);background:transparent;border-radius:999px;font-family:var(--sans);font-size:12px;font-weight:600;color:var(--ink-2);padding:8px 14px;cursor:pointer;transition:all .2s ease}
+.ghost-btn:hover{border-color:var(--green);color:var(--green)}
+.proto-hint{font-size:12px;color:var(--ink-3);margin:12px 0 0;text-align:center}
+.proto-notes{display:grid;gap:0;border-top:1px solid var(--line-soft)}
+.pn{display:grid;grid-template-columns:40px 1fr;gap:14px;padding:20px 0;border-bottom:1px solid var(--line-soft)}
+.pn .pn-no{font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:.08em;padding-top:4px}
+.pn h4{margin:0 0 5px;font-size:15px;font-weight:700;letter-spacing:.01em}
+.pn p{margin:0;font-size:13.5px;line-height:1.8;color:var(--ink-2)}
+.pn p b{color:var(--ink);font-weight:600}
+.kbd{font-family:var(--mono);font-size:11px;background:#fff;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--ink-2);white-space:nowrap}
+
+/* ---------- 03 全景 ---------- */
+.gallery{display:flex;flex-wrap:wrap;gap:40px 24px;justify-content:center;align-items:flex-start;margin:0 -28px}
+@media (max-width:1100px){.gallery{margin:0}}
+.g-item{width:384px;display:flex;flex-direction:column;align-items:center}
+.g-cap{width:100%;margin-top:18px;padding:0 4px}
+.g-cap .g-no{font-family:var(--mono);font-size:10.5px;color:var(--green);letter-spacing:.12em}
+.g-cap b{display:block;font-size:15px;font-weight:700;margin:4px 0 4px}
+.g-cap p{margin:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+
+/* ---------- 04 设计系统 ---------- */
+.ds-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:22px;align-items:start}
+.ds-card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px 24px 22px}
+.ds-card h3{margin:0 0 4px;font-size:15px;font-weight:700}
+.ds-card .ds-sub{margin:0 0 18px;font-size:12px;color:var(--ink-3);font-family:var(--mono);letter-spacing:.04em}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sw{border-radius:13px;overflow:hidden;border:1px solid var(--line-soft);background:#fff}
+.sw .chip{height:52px}
+.sw .info{padding:7px 9px 8px}
+.sw .info b{display:block;font-size:11px;font-weight:600;line-height:1.3}
+.sw .info span{display:block;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);margin-top:2px;letter-spacing:.02em}
+.ds-note{margin:14px 0 0;font-size:12px;line-height:1.7;color:var(--ink-2)}
+.type-row{display:flex;align-items:baseline;gap:14px;padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.type-row:last-child{border-bottom:0}
+.type-row .spec{font-family:var(--mono);font-size:10px;color:var(--ink-3);width:98px;flex:none;letter-spacing:.02em}
+.type-row .sample{flex:1;line-height:1.25}
+.radius-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}
+.radius-demo{width:74px;height:58px;background:#fff;border:1px solid var(--line);display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.space-row{display:flex;gap:6px;align-items:flex-end;margin-top:14px}
+.space-row i{display:block;background:var(--green);border-radius:2px;opacity:.85}
+.space-row span{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);text-align:center;display:block;margin-top:5px}
+.comp-row{display:flex;flex-wrap:wrap;gap:16px;margin-top:4px}
+.comp-demo{flex:1;min-width:250px}
+
+/* ---------- 05 图标 ---------- */
+.icon-board{display:grid;grid-template-columns:1.05fr .95fr;gap:0;border-radius:28px;overflow:hidden;border:1px solid #0A3A2D;box-shadow:0 30px 60px -40px rgba(8,50,38,.7)}
+.icon-hero{background:
+    radial-gradient(circle at 80% 8%, rgba(143,242,204,.24), transparent 48%),
+    radial-gradient(circle at 6% 100%, rgba(4,34,26,.9), transparent 55%),
+    linear-gradient(150deg,#0E5F49,#0A4436 60%,#07382C);
+  padding:44px 40px 36px;position:relative;overflow:hidden;color:#fff}
+.icon-hero::before{content:"";position:absolute;width:520px;height:520px;border-radius:50%;border:1px solid rgba(255,255,255,.08);right:-190px;top:-230px}
+.icon-hero::after{content:"";position:absolute;width:720px;height:720px;border-radius:50%;border:1px solid rgba(255,255,255,.06);right:-290px;top:-330px}
+.icon-hero .mark-stage{display:flex;justify-content:center;padding:10px 0 30px;position:relative}
+.icon-hero .mark-stage svg{width:min(232px,68%);height:auto;filter:drop-shadow(0 30px 34px rgba(3,26,20,.6))}
+.sizes{display:flex;align-items:flex-end;justify-content:center;gap:26px;position:relative;padding-top:26px;border-top:1px solid rgba(255,255,255,.13)}
+.sizes .sz{text-align:center}
+.sizes .sz svg{display:block;border-radius:24%;filter:drop-shadow(0 8px 12px rgba(3,26,20,.45))}
+.sizes .sz span{display:block;font-family:var(--mono);font-size:9.5px;color:rgba(255,255,255,.55);margin-top:8px;letter-spacing:.06em}
+.icon-why{background:#F8F6EF;padding:38px 36px 32px;border-left:1px solid rgba(10,58,45,.25)}
+.icon-why .kicker{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--green);margin:0 0 16px}
+.icon-why h3{font-family:var(--display);font-size:24px;line-height:1.35;margin:0 0 14px;font-weight:700}
+.icon-why p{font-size:13.5px;line-height:1.85;color:var(--ink-2);margin:0 0 12px}
+.icon-why ul{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:12px}
+.icon-why li{display:grid;grid-template-columns:22px 1fr;gap:8px;font-size:13px;line-height:1.7;color:var(--ink-2)}
+.icon-why li b{color:var(--ink);font-weight:600}
+.icon-why li::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mint);margin:8px 0 0 4px}
+.layers-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px}
+.layer-card{border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--card)}
+.layer-card .lv{height:150px;display:grid;place-items:center;position:relative}
+.layer-card .lv.bg{background:repeating-conic-gradient(#EFECE2 0 25%,#F7F5EE 0 50%) 0 0/22px 22px}
+.layer-card .lv svg{width:112px;height:112px;border-radius:25%}
+.layer-card .lc{padding:11px 13px 12px;border-top:1px solid var(--line-soft)}
+.layer-card .lc b{display:block;font-size:12.5px;font-weight:700}
+.layer-card .lc span{display:block;font-size:11px;color:var(--ink-2);margin-top:2px;line-height:1.55}
+
+/* ---------- 06 落地 ---------- */
+.spec-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.spec-table th{text-align:left;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:500;padding:0 16px 12px 0;border-bottom:1px solid var(--ink)}
+.spec-table td{padding:14px 16px 14px 0;border-bottom:1px solid var(--line-soft);vertical-align:top;line-height:1.7}
+.spec-table td:first-child{font-weight:600;width:26%}
+.spec-table td:nth-child(2){color:var(--ink-2);width:36%}
+.spec-table code{font-family:var(--mono);font-size:11.5px;background:#EAE6DA;border-radius:5px;padding:2px 6px;color:var(--green-deep);white-space:nowrap}
+.checklist{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px}
+.check{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.check b{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
+.check span{font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+
+/* ---------- 页脚 ---------- */
+.page-foot{margin-top:72px;border-top:1px solid var(--ink);padding:24px 0 46px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;font-size:12px;color:var(--ink-3)}
+.page-foot b{color:var(--ink);font-weight:600}
+
+/* ============ 手机壳与 App 界面（1px ≈ 1dp） ============ */
+.phone{
+  width:384px;padding:11px;border-radius:52px;background:#0D1412;flex:none;
+  box-shadow:0 0 0 1px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.1), 0 46px 70px -36px rgba(10,45,34,.55), 0 12px 24px -14px rgba(10,45,34,.4);
+  position:relative;
+}
+.phone::after{content:"";position:absolute;top:21px;left:50%;transform:translateX(-50%);width:74px;height:20px;border-radius:12px;background:#0D1412;z-index:5}
+.phone-screen{width:362px;height:772px;border-radius:42px;overflow:hidden;background:var(--a-bg);position:relative}
+.scroll{height:100%;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior:contain}
+.scroll::-webkit-scrollbar{display:none}
+.scr{padding:0 18px 26px;background:var(--a-bg);min-height:100%;font-family:var(--sans);color:var(--a-ink);font-size:13px;line-height:1.4;-webkit-font-smoothing:antialiased}
+.statusbar{display:flex;justify-content:space-between;align-items:center;height:40px;padding:13px 24px 0;font-size:11.5px;font-weight:600;color:var(--a-ink);letter-spacing:.02em}
+.statusbar .sb-r{color:var(--a-ink2);font-weight:500;font-feature-settings:"tnum"}
+
+.a-top{display:flex;align-items:center;gap:10px;padding:6px 0 0}
+.a-top .mark{width:36px;height:36px;flex:none;border-radius:11px;overflow:hidden;box-shadow:0 5px 10px -5px rgba(11,83,65,.55)}
+.a-top .mark svg{display:block;width:100%;height:100%}
+.a-brand b{display:block;font-size:17.5px;font-weight:700;letter-spacing:-.2px;line-height:1.15}
+.a-brand small{display:block;font-size:10.5px;color:var(--a-ink3);margin-top:3px;letter-spacing:.2px}
+.a-help{margin-left:auto;width:36px;height:36px;border-radius:50%;background:var(--a-primary-soft);color:var(--a-primary);border:0;font:600 16px var(--sans);display:grid;place-items:center;flex:none}
+.a-tagline{font-size:12.5px;color:var(--a-ink2);margin:7px 0 10px;line-height:1.45}
+
+.a-hero{position:relative;border-radius:24px;padding:16px 18px 14px;color:#fff;overflow:hidden;
+  background:radial-gradient(circle at 88% 4%, rgba(143,242,204,.24), transparent 44%), linear-gradient(135deg,#0B5341,#15805F);
+  box-shadow:0 16px 28px -18px rgba(11,83,65,.65)}
+.a-hero-top{display:flex;align-items:center;gap:7px;font-size:12px;color:rgba(255,255,255,.84)}
+.a-live{width:7px;height:7px;border-radius:50%;background:#7FE7BD;box-shadow:0 0 0 4px rgba(127,231,189,.16);flex:none}
+.a-hero-chip{margin-left:auto;font-size:11px;font-weight:500;padding:5px 9px;border-radius:11px;background:rgba(255,255,255,.14);letter-spacing:.1px;white-space:nowrap}
+.a-hero-mid{display:flex;align-items:center;gap:8px;margin-top:3px}
+.a-hero-info{min-width:0;flex:1}
+.a-ssid{font-size:23px;font-weight:700;letter-spacing:-.3px;line-height:1.2;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-rate{font-size:12px;color:rgba(255,255,255,.78);margin-top:5px}
+.a-pill{display:inline-flex;align-items:center;gap:5px;margin-top:10px;font-size:10.5px;font-weight:500;color:rgba(255,255,255,.94);background:rgba(255,255,255,.14);padding:5px 10px 5px 8px;border-radius:11px;width:max-content;white-space:nowrap}
+.a-pill svg{color:#8FF2CC}
+.a-gauge{margin-left:auto;width:92px;height:92px;flex:none}
+.a-gauge svg{width:100%;height:100%;display:block}
+.a-hero-foot{display:flex;gap:8px;border-top:1px solid rgba(255,255,255,.14);margin-top:12px;padding-top:10px}
+.a-hero-foot>div{flex:1;min-width:0}
+.a-hero-foot small{display:block;font-size:10px;color:rgba(255,255,255,.62);letter-spacing:.3px}
+.a-hero-foot span{display:block;font-size:12.5px;font-weight:500;color:rgba(255,255,255,.95);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.a-cta{display:flex;align-items:center;gap:12px;width:100%;height:68px;margin-top:14px;padding:0 16px 0 14px;border:0;border-radius:20px;
+  background:var(--a-primary);color:#fff;cursor:pointer;text-align:left;font-family:inherit;
+  box-shadow:0 14px 24px -14px rgba(15,107,82,.7);transition:transform .16s ease, box-shadow .16s ease, filter .16s ease}
+.a-cta:hover{transform:translateY(-1px);box-shadow:0 18px 28px -14px rgba(15,107,82,.75)}
+.a-cta:active{transform:translateY(0) scale(.992)}
+.a-cta-ic{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);display:grid;place-items:center;flex:none}
+.a-cta b{display:block;font-size:17px;font-weight:700;letter-spacing:.1px;line-height:1.2}
+.a-cta small{display:block;font-size:11.5px;color:rgba(255,255,255,.78);margin-top:3px;line-height:1.3}
+.a-cta .arr{margin-left:auto;color:rgba(255,255,255,.9);flex:none}
+
+.a-entry{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;padding:13px 12px 13px 14px;border-radius:18px;background:#fff;border:1px solid var(--a-line);
+  box-shadow:0 8px 16px -16px rgba(20,35,30,.4);cursor:pointer;text-align:left;font-family:inherit;color:inherit;transition:transform .16s ease}
+.a-entry:hover{transform:translateY(-1px)}
+.a-entry-ic{width:38px;height:38px;border-radius:50%;background:var(--a-primary-soft);color:var(--a-primary);display:grid;place-items:center;flex:none}
+.a-entry b{display:block;font-size:14.5px;font-weight:700;color:var(--a-ink);line-height:1.25}
+.a-entry small{display:block;font-size:11.5px;color:var(--a-ink2);margin-top:3px;line-height:1.3}
+.a-entry .chev{margin-left:auto;color:var(--a-ink3);flex:none}
+
+.a-last{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;padding:12px;border-radius:18px;background:#fff;border:1px solid var(--a-line);text-align:left;font-family:inherit;cursor:pointer;color:inherit;
+  box-shadow:0 8px 16px -16px rgba(20,35,30,.4);transition:transform .16s ease}
+.a-last:hover{transform:translateY(-1px)}
+.a-last .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.a-last .txt{min-width:0;flex:1}
+.a-last small{display:block;font-size:11px;color:var(--a-ink3)}
+.a-last b{display:block;font-size:13.5px;font-weight:700;margin-top:3px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-last .view{flex:none;font-size:13px;font-weight:700;color:var(--a-primary);background:var(--a-primary-soft);border-radius:12px;padding:8px 13px;line-height:1}
+.a-foot{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:22px;font-size:11px;color:var(--a-ink3)}
+
+/* 结论卡（tone 变量来自 inline style） */
+.a-res{margin-top:2px;border-radius:24px;padding:16px 18px 16px;background:var(--tone-soft)}
+.a-res-top{display:flex;gap:12px;align-items:center}
+.a-res-ic{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--tone);color:#fff;flex:none}
+.a-res .tag{display:block;font-size:11px;font-weight:600;color:var(--tone-ink);opacity:.82;letter-spacing:.2px}
+.a-res h2{margin:4px 0 0;font-size:19px;line-height:1.24;font-weight:700;color:var(--tone-ink);letter-spacing:-.2px}
+.a-res p{margin:10px 0 0;font-size:12.5px;line-height:1.5;color:var(--tone-ink);opacity:.9}
+
+.a-card{margin-top:12px;background:#fff;border:1px solid var(--a-line);border-radius:22px;padding:15px 16px;box-shadow:0 10px 20px -20px rgba(20,35,30,.45)}
+.a-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:15px;font-weight:700}
+.a-card-head span{font-size:11.5px;color:var(--a-ink2);font-weight:400}
+.a-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.a-tile{border-radius:15px;padding:11px 12px;background:var(--tile-soft)}
+.a-tile.good{--tile-soft:#E3F4EC;--tile:#1B9468}
+.a-tile.warn{--tile-soft:#FCF0DA;--tile:#B8730A}
+.a-tile.bad{--tile-soft:#FAE8E5;--tile:#C63C33}
+.a-tile.unk{--tile-soft:#F3F6F3;--tile:#8C9C95}
+.a-tile-top{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--a-ink2);white-space:nowrap}
+.a-tile b{display:block;margin-top:7px;font-size:15px;font-weight:700;color:var(--tile);line-height:1.2}
+.a-tile small{display:block;margin-top:3px;font-size:10.5px;line-height:1.35;color:var(--a-ink2)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--a-soft);border-radius:14px;padding:9px 10px 10px}
+.stat b{display:block;font-size:16px;font-weight:700;line-height:1.2}
+.stat small{display:block;font-size:10.5px;color:var(--a-ink3);margin-top:4px;line-height:1.25}
+.mon-event{margin-top:10px}
+.mon-event b{display:block;font-size:12.5px;font-weight:700}
+.mon-event span{display:block;font-size:12px;color:var(--a-ink2);margin-top:3px}
+
+.a-sect{display:flex;align-items:baseline;justify-content:space-between;margin:20px 2px 8px}
+.a-sect h3{margin:0;font-size:16px;font-weight:700;letter-spacing:.1px}
+.a-sect span{font-size:11.5px;color:var(--a-ink2)}
+.a-find-card{padding:2px 16px;margin-top:0}
+.a-find{display:flex;gap:10px;padding:13px 0}
+.a-find + .a-find{border-top:1px solid var(--a-line)}
+.a-find-ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;margin-top:1px}
+.a-find-ic.bad{background:var(--a-bad-soft);color:var(--a-bad)}
+.a-find-ic.warn{background:var(--a-warn-soft);color:var(--a-warn)}
+.a-find-ic.good{background:var(--a-good-soft);color:var(--a-good)}
+.a-find b{display:block;font-size:14.5px;line-height:1.3}
+.a-find p{margin:5px 0 0;font-size:12.5px;line-height:1.55;color:var(--a-ink2)}
+
+.a-step{margin-top:10px;background:#fff;border:1px solid var(--a-line);border-radius:18px;padding:13px 14px 14px;box-shadow:0 10px 18px -20px rgba(20,35,30,.45)}
+.a-step-top{display:flex;gap:10px;align-items:flex-start}
+.a-num{width:26px;height:26px;border-radius:50%;background:var(--a-primary);color:#fff;font:700 13px var(--sans);display:grid;place-items:center;flex:none;line-height:1}
+.a-step.soft .a-num{background:var(--a-primary-soft);color:var(--a-primary)}
+.a-step h4{margin:2px 0 0;font-size:14.5px;line-height:1.32;font-weight:700;letter-spacing:.05px}
+.a-row{display:flex;gap:9px;margin-top:9px;align-items:flex-start}
+.a-step-top + .a-row{margin-top:11px}
+.a-row .a-tag{flex:none;width:44px;height:22px;border-radius:6px;background:#EEF3EF;color:var(--a-ink2);font-size:10px;font-weight:500;display:grid;place-items:center;letter-spacing:.2px}
+.a-row p{margin:1px 0 0;font-size:12.5px;line-height:1.5;color:var(--a-ink)}
+.a-row.muted p{color:var(--a-ink2);font-size:12px}
+
+.a-raw{margin-top:18px;background:#fff;border:1px solid var(--a-line);border-radius:18px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;font-size:13.5px;font-weight:500;color:var(--a-ink);box-shadow:0 10px 18px -20px rgba(20,35,30,.4)}
+.a-raw svg{color:var(--a-ink3)}
+.a-copy{margin-top:14px;width:100%;height:48px;border-radius:16px;border:1px solid var(--a-line);background:#fff;color:var(--a-primary);font:700 14px var(--sans);display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-family:var(--sans);transition:transform .16s ease}
+.a-copy:hover{transform:translateY(-1px)}
+.a-hint{margin-top:10px;text-align:center;font-size:11.5px;color:var(--a-ink3);line-height:1.45;padding:0 6px}
+.a-empty-tip{margin-top:12px;background:#fff;border:1px solid var(--a-line);border-radius:22px;padding:15px 16px;font-size:12.5px;line-height:1.6;color:var(--a-ink2)}
+
+/* 诊断中 / 监测中 */
+.a-scan{margin-top:14px;background:#fff;border:1px solid var(--a-line);border-radius:24px;padding:18px;box-shadow:0 18px 32px -26px rgba(20,35,30,.55)}
+.a-scan-head{display:flex;align-items:center;gap:14px}
+.a-ring{width:74px;height:74px;flex:none;position:relative}
+.a-ring svg{display:block;width:100%;height:100%}
+.a-ring-l{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.a-ring-l b{font-size:15px;font-weight:700;color:var(--a-ink)}
+.a-ring-l small{font-size:8.5px;color:var(--a-ink3);margin-top:5px}
+.a-scan-title{font-size:16.5px;font-weight:700;line-height:1.25}
+.a-scan-keep{font-size:11.5px;color:var(--a-ink3);margin-top:4px}
+.a-scan-sub{font-size:12.5px;color:var(--a-primary);font-weight:500;margin-top:9px;line-height:1.35}
+.a-steps{border-top:1px solid var(--a-line);margin-top:16px;padding-top:10px}
+.a-step-row{display:flex;align-items:center;gap:10px;height:31px;font-size:13px;color:var(--a-ink3)}
+.a-step-row .b{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;flex:none;background:transparent;border:1.5px solid var(--a-line);box-sizing:border-box}
+.a-step-row.done{color:var(--a-ink2)}
+.a-step-row.done .b{background:var(--a-primary);border-color:var(--a-primary);color:#fff}
+.a-step-row.now{color:var(--a-ink);font-weight:700}
+.a-step-row.now .b{background:var(--a-primary-soft);border-color:transparent;color:var(--a-primary)}
+.a-scan-head .a-entry-ic{width:38px;height:38px}
+.a-timer{display:flex;align-items:baseline;margin-top:14px;font-variant-numeric:tabular-nums}
+.a-timer b{font-size:40px;font-weight:700;color:var(--a-primary);letter-spacing:-.5px;line-height:1;font-feature-settings:"tnum"}
+.a-timer span{font-size:14px;color:var(--a-ink3);font-weight:500}
+.a-stop{width:100%;height:46px;margin-top:14px;border-radius:14px;border:1.5px solid var(--a-primary);background:transparent;color:var(--a-primary);font:700 14px var(--sans);cursor:pointer;font-family:var(--sans);transition:background .16s ease}
+.a-stop:hover{background:rgba(15,107,82,.07)}
+.a-stop:disabled{opacity:.5;cursor:default}
+
+/* ============ 响应式 ============ */
+@media (max-width:1060px){
+  .masthead{grid-template-columns:1fr;gap:36px}
+  .icon-stage{max-width:520px}
+  .proto{grid-template-columns:1fr;gap:36px}
+  .proto-left{position:static;display:flex;flex-direction:column;align-items:center}
+  .proto-notes{width:100%}
+  .ds-grid{grid-template-columns:1fr}
+  .icon-board{grid-template-columns:1fr}
+  .icon-why{border-left:0;border-top:1px solid rgba(10,58,45,.2)}
+  .checklist{grid-template-columns:1fr}
+}
+@media (max-width:820px){
+  .wrap{padding:0 20px}
+  .principles{grid-template-columns:1fr}
+  .principle{padding:22px 0}
+  .principle + .principle{border-left:0;border-top:1px solid var(--line-soft);padding-left:0}
+  .compare{grid-template-columns:1fr}
+  .swatches{grid-template-columns:repeat(2,1fr)}
+  .sec-head{gap:14px}
+  .sec-no{min-width:24px}
+}
+@media (max-width:440px){
+  .wrap{padding:0 14px}
+  .phone{width:100%;max-width:384px;padding:9px;border-radius:44px}
+  .phone-screen{width:100%;height:760px;border-radius:36px}
+  .g-item{width:100%}
+  .topbar{font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important;scroll-behavior:auto !important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 顶栏 -->
+  <div class="topbar">
+    <span class="tb-brand" id="tbBrand">WiFi 医生 · 界面重塑提案</span>
+    <span>v3.0 — 2026.12.16</span>
+  </div>
+
+  <!-- 封面 -->
+  <header class="masthead">
+    <div>
+      <div class="eyebrow">UI Redesign · Android · 设计提案</div>
+      <h1>让不懂网络的人，<br><em>30 秒</em>看懂网络。</h1>
+      <p class="lead">WiFi 医生不再把一整页检测数据丢给用户。新界面把一次体检拆成三段：<b>先给结论</b>，再用「四层体检」定位问题，最后给照着就能做的步骤。</p>
+      <div class="meta-chips">
+        <span>360–412dp 单列</span><span>5 个界面状态</span><span>诊断规则不变 · 只重做呈现</span><span>设计 token 已写进代码</span>
+      </div>
+    </div>
+    <div class="icon-stage">
+      <div class="stage-kicker">New App Icon</div>
+      <div class="big-icon" id="heroIcon"></div>
+      <div class="stage-cap">
+        <div><b>信号弧 + 脉搏线</b><span>信号之上，加一次「体检」</span></div>
+        <span class="stage-tag">108dp adaptive</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 01 策略 -->
+    <section id="strategy">
+      <div class="sec-head">
+        <span class="sec-no">01</span>
+        <div>
+          <p class="sec-kicker">Strategy — 问题与取舍</p>
+          <h2>从「读报告」到「照做」</h2>
+        </div>
+      </div>
+      <p class="sec-lead">旧版把结论、建议和原始数据都塞进同一段纯文本里，信息并没有错，错在没有先后。改版只做三件事，把「看懂」的成本降到最低。</p>
+
+      <div class="principles">
+        <div class="principle">
+          <div class="p-no">01</div>
+          <h3>结论先行</h3>
+          <p>第一眼只看一张结论卡：红 / 黄 / 绿，加一句人话标题（如「IPv4 网页连接间歇性失败」），再加一句「哪层异常、其余是否正常」的摘要。其余信息全部后置。</p>
+        </div>
+        <div class="principle">
+          <div class="p-no">02</div>
+          <h3>四层体检，一眼定位</h3>
+          <p>把检测结果压成 2×2 的四个格子：手机↔路由器、路由器↔外网、网页连接、域名解析。每格只有状态词 + 一句数字依据，不要求用户理解 NAT、BSSID。</p>
+        </div>
+        <div class="principle">
+          <div class="p-no">03</div>
+          <h3>每条建议写成「在哪 / 怎么做 / 为什么」</h3>
+          <p>步骤编号 1、2、3，位置写到具体菜单路径，并提醒「每改一项，回来再测」。技术细节（测量原始数据）默认折叠，想较真的人点一下能看全。</p>
+        </div>
+      </div>
+
+      <div class="compare">
+        <div class="cmp old">
+          <div class="cmp-label"><i></i>改版前 · 一页纯文本</div>
+          <div class="old-paper">
+            <b>诊断结果</b><br>
+            1. [严重] IPv4 网页连接间歇性失败<br>
+            <span class="dim">&nbsp;&nbsp;&nbsp;共测试外网 TCP 443 连接 6 次：成功 0 次…</span><br>
+            <b>建议步骤（按顺序做，每改一项再测一次）</b><br>
+            1. 重启光猫，先清空会话表<br>
+            <span class="dim">&nbsp;&nbsp;&nbsp;在哪：家里的电信光猫（不是小米路由器）</span><br>
+            <span class="dim">&nbsp;&nbsp;&nbsp;怎么做：拔掉光猫电源，等 30 秒再插上…</span><br>
+            <span class="dim">&nbsp;&nbsp;&nbsp;为什么：重启会清空光猫的 NAT 会话表…</span><br>
+            <b>本次测量数据</b><br>
+            <span class="dim">连接：Deer_5G（…）/ 5G / 信道 44 / 信号 -35dBm …</span>
+          </div>
+          <p class="old-note">所有内容平铺在一段文字里，结论、依据、行动混在一起，用户要自己找重点。</p>
+        </div>
+        <div class="cmp new">
+          <div class="cmp-label"><i></i>改版后 · 结论 → 定位 → 行动</div>
+          <div class="flow-mini">
+            <div class="fm res">
+              <span class="dot" id="fmDot"></span>
+              <div><b>IPv4 网页连接间歇性失败</b><small>发现问题 · 4 层检查：网页连接异常，其余 3 层正常</small></div>
+            </div>
+            <div class="fm">
+              <span class="k">分层体检</span>
+              <div class="mini-tiles"><span>手机↔路由 正常</span><span>路由↔外网 正常</span><span class="x">网页连接 异常</span><span>域名解析 正常</span></div>
+            </div>
+            <div class="fm s1">
+              <span class="k">照着做</span>
+              <div><b>① 重启光猫，先清空会话表</b><small>在哪 · 怎么做 · 为什么 —— 三行说完</small></div>
+            </div>
+            <div class="fm">
+              <span class="k">原始数据</span>
+              <div><b style="font-weight:500;color:var(--ink-2)">本次测量数据（默认折叠）</b></div>
+            </div>
+          </div>
+          <p class="old-note">同样的事实，按「结论 → 定位 → 行动 → 细节」重排；风格从工具报告变成体检单。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 交互原型 -->
+    <section id="prototype">
+      <div class="sec-head">
+        <span class="sec-no">02</span>
+        <div>
+          <p class="sec-kicker">Interactive Prototype — 点一点</p>
+          <h2>试一试：从首页到报告</h2>
+        </div>
+      </div>
+      <p class="sec-lead">下面是一部可操作的原型。点「开始诊断」或「连续监测 3 分钟」，也可以切换演示场景。</p>
+
+      <div class="proto">
+        <div class="proto-left">
+          <div class="proto-controls">
+            <div class="seg" id="scenarioSeg">
+              <button data-sc="bad" class="on">场景：光猫会话异常</button>
+              <button data-sc="good">场景：网络正常</button>
+            </div>
+            <button class="ghost-btn" id="resetBtn">↺ 回到首页</button>
+          </div>
+          <div class="phone"><div class="phone-screen"><div class="scroll" id="liveScroll"></div></div></div>
+          <p class="proto-hint">屏幕可上下滚动 · 点按钮有真实流程</p>
+        </div>
+
+        <div class="proto-notes">
+          <div class="pn">
+            <span class="pn-no">A</span>
+            <div><h4>唯一的主按钮</h4><p>实心松绿只留给<b>「开始诊断」</b>；「连续监测 3 分钟」降为白色次级入口，带一句话解释什么时候用。首页不出现第二个实心按钮。</p></div>
+          </div>
+          <div class="pn">
+            <span class="pn-no">B</span>
+            <div><h4>颜色只是辅助，不是唯一信号</h4><p>结论卡同时使用<b>图标 + 标签词 + 结论句</b>（发现问题 / 有隐患 / 一切正常），色弱用户也能分辨。好 / 注意 / 异常三套色只用于状态，不用于装饰。</p></div>
+          </div>
+          <div class="pn">
+            <span class="pn-no">C</span>
+            <div><h4>过程可见，等待不焦虑</h4><p>诊断中显示 <b>6 步清单 + 环形进度</b>，当前步骤加粗并显示具体在测什么；连续监测用大号计时器和三个实时数字（轮次、断流、网页连接成功率），随时可提前结束。</p></div>
+          </div>
+          <div class="pn">
+            <span class="pn-no">D</span>
+            <div><h4>术语只出现在「为什么」里</h4><p>标题和步骤都是动作句；<b>NAT 会话表、TCP 443</b> 这类词只放进「为什么」和折叠的原始数据，普通用户跳过也不影响照做。</p></div>
+          </div>
+          <div class="pn">
+            <span class="pn-no">E</span>
+            <div><h4>可访问性与触控</h4><p>正文最小 12.5sp、对比度 ≥ 4.5:1；主按钮高 68dp、步骤按钮与条目 ≥ 44dp；字重只分 400 / 500 / 700 三档，信息层级不靠字号堆叠。</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 界面全景 -->
+    <section id="screens">
+      <div class="sec-head">
+        <span class="sec-no">03</span>
+        <div>
+          <p class="sec-kicker">All Screens — 五个状态</p>
+          <h2>界面全景</h2>
+        </div>
+      </div>
+      <p class="sec-lead">同一套骨架在五个状态下保持一致：顶部固定品牌栏，下面只换一张「主卡」。每个手机框都可以上下滚动查看完整内容。</p>
+      <div class="gallery" id="gallery"></div>
+    </section>
+
+    <!-- 04 设计系统 -->
+    <section id="system">
+      <div class="sec-head">
+        <span class="sec-no">04</span>
+        <div>
+          <p class="sec-kicker">Design System — 可复用的规则</p>
+          <h2>设计系统</h2>
+        </div>
+      </div>
+      <p class="sec-lead">颜色、字号、圆角、间距全部收敛成有限 token，并已按同名写进 <code>UiKit.kt</code> 的 <code>Palette</code>，后续加界面不会再跑偏。</p>
+
+      <div class="ds-grid">
+        <div class="ds-card">
+          <h3>颜色</h3>
+          <p class="ds-sub">12 个语义色 · 每个状态都有「实色 + 浅底」两档</p>
+          <div class="swatches" id="swatches"></div>
+          <p class="ds-note">主色松绿 <b>#0F6B52</b> 对白字对比度 6.3:1；结论卡文字用深色墨（#8A221B / #7A4C00 / #0F5B40）压在浅底上，均超过 7:1。页底纸白 #F2F5F1 与纯白卡片只差一档明度，卡片靠 1dp 描边分层，不靠重阴影。</p>
+        </div>
+
+        <div class="ds-card">
+          <h3>字体层级</h3>
+          <p class="ds-sub">系统无衬线（小米设备为 MiSans）· 数字等宽</p>
+          <div class="type-row"><span class="spec">23sp / 700</span><span class="sample" style="font-size:23px;font-weight:700;letter-spacing:-.3px">Deer_5G</span></div>
+          <div class="type-row"><span class="spec">19sp / 700</span><span class="sample" style="font-size:19px;font-weight:700;letter-spacing:-.2px">IPv4 网页连接间歇性失败</span></div>
+          <div class="type-row"><span class="spec">16sp / 700</span><span class="sample" style="font-size:16px;font-weight:700">分层体检 · 发现了什么</span></div>
+          <div class="type-row"><span class="spec">14.5sp / 700</span><span class="sample" style="font-size:14.5px;font-weight:700">① 重启光猫，先清空会话表</span></div>
+          <div class="type-row"><span class="spec">12.5sp / 400</span><span class="sample" style="font-size:12.5px;color:var(--ink-2)">共测试外网 TCP 443 连接 6 次：成功 0 次、超时 6 次…</span></div>
+          <div class="type-row"><span class="spec">11.5sp / 400</span><span class="sample" style="font-size:11.5px;color:var(--ink-3)">上次诊断 · 12-16 01:58　｜　每改一项，回来再测</span></div>
+          <div class="type-row"><span class="spec">10.5sp / 500</span><span class="sample" style="flex:none;font-size:10.5px;font-weight:500;color:var(--ink-2);background:#EEF3EF;border-radius:6px;padding:3px 9px">在哪　怎么做　为什么</span></div>
+        </div>
+
+        <div class="ds-card">
+          <h3>圆角与间距</h3>
+          <p class="ds-sub">4dp 基准 · 圆角随层级递减</p>
+          <div class="radius-row">
+            <div class="radius-demo" style="border-radius:24px">24 结论卡</div>
+            <div class="radius-demo" style="border-radius:22px">22 卡片</div>
+            <div class="radius-demo" style="border-radius:18px">18 步骤</div>
+            <div class="radius-demo" style="border-radius:15px">15 分格</div>
+            <div class="radius-demo" style="border-radius:11px">11 胶囊</div>
+          </div>
+          <div class="space-row" id="spaceRow"></div>
+          <p class="ds-note">页面左右留白 18dp；卡片之间 10–12dp；同组元素 4–8dp。所有可点击元素都用 <code>RippleDrawable</code> 按自身圆角裁切水波纹。</p>
+        </div>
+
+        <div class="ds-card">
+          <h3>核心组件</h3>
+          <p class="ds-sub">按钮 / 入口 / 分层格 / 步骤卡</p>
+          <div class="comp-row">
+            <div class="comp-demo">
+              <button class="a-cta" type="button" style="margin-top:0" tabindex="-1">
+                <span class="a-cta-ic" id="ctaIconMini"></span>
+                <span><b>开始诊断</b><small>站着别动，约 30 秒查 4 层网络</small></span>
+                <span class="arr" id="ctaArrMini"></span>
+              </button>
+              <button class="a-entry" type="button" style="margin-top:10px" tabindex="-1">
+                <span class="a-entry-ic" id="entryIconMini"></span>
+                <span><b>连续监测 3 分钟</b><small>问题偶尔出现时用，抓住间歇断网</small></span>
+                <span class="chev" id="entryChevMini"></span>
+              </button>
+            </div>
+            <div class="comp-demo">
+              <div class="a-grid" style="grid-template-columns:1fr 1fr">
+                <div class="a-tile good"><div class="a-tile-top"><span id="tIco1"></span>手机 ↔ 路由器</div><b>正常</b><small>信号 -35dBm · 丢包 0%</small></div>
+                <div class="a-tile bad"><div class="a-tile-top"><span id="tIco2"></span>网页连接</div><b>异常</b><small>IPv4 连接 0/6 成功</small></div>
+              </div>
+              <div class="a-step" style="margin-top:10px">
+                <div class="a-step-top"><span class="a-num">1</span><h4>重启光猫，先清空会话表</h4></div>
+                <div class="a-row"><span class="a-tag">在哪</span><p>家里的电信光猫（不是小米路由器）</p></div>
+                <div class="a-row"><span class="a-tag">怎么做</span><p>拔掉电源等 30 秒再插上，等 3 分钟稳定后复测。</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 图标 -->
+    <section id="icon">
+      <div class="sec-head">
+        <span class="sec-no">05</span>
+        <div>
+          <p class="sec-kicker">App Icon — 信号弧 + 脉搏线</p>
+          <h2>一个能读出「检查信号」的图标</h2>
+        </div>
+      </div>
+      <p class="sec-lead">图标不画听诊器，也不堆盾牌和加号：上半部分是最容易被认出的 Wi-Fi 三道信号弧，下半部分是一条薄荷色脉搏线。两个符号共用一条中轴，组合起来就是「给信号把个脉」。</p>
+
+      <div class="icon-board">
+        <div class="icon-hero">
+          <div class="mark-stage" id="iconBoardBig"></div>
+          <div class="sizes" id="iconSizes"></div>
+        </div>
+        <div class="icon-why">
+          <p class="kicker">Why it works</p>
+          <h3>远看是 Wi-Fi，近看是体检。</h3>
+          <p>48px 的桌面图标里，人先认出三道弧；再近一点，才发现底部的脉搏折线。不需要文字解释，也不会和常见的「Wi-Fi + 锁 / 盾牌」安全类图标混淆。</p>
+          <ul>
+            <li><span><b>主色深松绿渐变</b>　底 #073E30 → #10634C → #259270 径向过渡；白色信号弧在上，薄荷 #9AF2CE 脉搏线在下，两种信息一眼分开。</span></li>
+            <li><span><b>自适应图标规范</b>　108×108dp 画布、图形全部落在直径 66dp 的安全圆内；提供 foreground / background / monochrome 三层，Android 13+ 主题图标自动跟随壁纸取色。</span></li>
+            <li><span><b>小尺寸可读</b>　弧线粗细 6.2/108、脉搏线 5.6/108、圆头端点；缩到 24px 仍能分清三道弧和一条折线。</span></li>
+            <li><span><b>与界面同源</b>　品牌栏左上角用同一构图的圆角标记 <code>ic_brand_mark</code>（48dp），颜色与主按钮 #0F6B52 同族。</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="layers-row">
+        <div class="layer-card">
+          <div class="lv bg" id="layerBg"></div>
+          <div class="lc"><b>Background</b><span>108dp 径向渐变 · ic_launcher_background.xml</span></div>
+        </div>
+        <div class="layer-card">
+          <div class="lv bg" id="layerFg"></div>
+          <div class="lc"><b>Foreground</b><span>信号弧 + 脉搏线 · ic_launcher_foreground.xml</span></div>
+        </div>
+        <div class="layer-card">
+          <div class="lv" style="background:#0C1512" id="layerFull"></div>
+          <div class="lc"><b>合成效果</b><span>由启动器按设备形状裁切（圆 / 圆角方 / 水滴）</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 落地 -->
+    <section id="spec">
+      <div class="sec-head">
+        <span class="sec-no">06</span>
+        <div>
+          <p class="sec-kicker">Handoff — 落地说明</p>
+          <h2>设计如何写进代码</h2>
+        </div>
+      </div>
+      <p class="sec-lead">诊断规则与探测逻辑一行未动，只新增结构化输出（四层体检、一句话摘要）并重做展示层。APK 已按本提案编译为 v3.0。</p>
+
+      <table class="spec-table">
+        <thead><tr><th>界面模块</th><th>设计要点</th><th>实现位置</th></tr></thead>
+        <tbody>
+          <tr><td>设计 token</td><td>颜色、圆角、水波纹、文本样式集中定义</td><td><code>app/src/main/java/com/wifidoctor/app/UiKit.kt</code></td></tr>
+          <tr><td>首页</td><td>深绿渐变连接卡 + 环形信号表 + 唯一主按钮 + 连续监测入口 + 上次诊断卡</td><td><code>MainActivity.kt</code> · <code>renderHeroConnected</code> / <code>renderHeroDisconnected</code> / <code>RingGaugeView</code></td></tr>
+          <tr><td>诊断中</td><td>6 步清单实时推进 + 环形进度 + 当前步骤文案</td><td><code>buildScanLayout</code> / <code>updateScanStep</code> / <code>RingProgressView</code></td></tr>
+          <tr><td>连续监测中</td><td>大号计时器 + 三个实时数字 + 提前结束</td><td><code>buildMonitorLayout</code> / <code>postMonitor</code></td></tr>
+          <tr><td>结果报告</td><td>结论卡 → 分层体检 → 监测摘要 → 发现了什么 → 照着做 → 进一步排查 → 折叠原始数据 → 复制</td><td><code>renderReport</code> / <code>layerTile</code> / <code>actionCard</code></td></tr>
+          <tr><td>报告持久化</td><td>结构化的结论、四层体检、步骤、监测摘要存为 JSON；重开 App 显示「上次诊断」卡，点「查看」展开</td><td><code>saveReport</code> / <code>loadSavedReport</code>（SharedPreferences）</td></tr>
+          <tr><td>诊断引擎扩展</td><td>新增 <code>LayerCheck</code> 四层体检、<code>Report.summary</code> 摘要、<code>Report.timeLabel</code></td><td><code>Diagnosis.kt</code> · <code>computeLayers</code></td></tr>
+          <tr><td>图标资源</td><td>自适应图标 + 单色主题图标 + 应用内品牌标记</td><td><code>res/drawable/ic_launcher_*.xml</code> · <code>res/mipmap-anydpi-v26/ic_launcher.xml</code> · <code>ic_brand_mark.xml</code></td></tr>
+          <tr><td>版本</td><td>v3.0（versionCode 4），覆盖安装即可</td><td><code>app/build.gradle.kts</code></td></tr>
+        </tbody>
+      </table>
+
+      <div class="checklist">
+        <div class="check"><b>信息不丢</b><span>旧报告里的全部事实都保留：发现项、步骤的在哪/怎么做/为什么、连续监测事件、原始测量数据（折叠）。复制按钮仍输出完整文本报告。</span></div>
+        <div class="check"><b>向后兼容</b><span>诊断与探测模块的对外接口保持不变；旧版本保存的纯文本不再展示，首次打开新版后重新诊断一次即可生成结构化报告。</span></div>
+        <div class="check"><b>待真机确认</b><span>本机无安卓设备，界面尚未在 K70 上实拍验证。重点看：小米 MiSans 下的换行、长 SSID 截断、小屏 360dp 下四格体检的高度是否一致。</span></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page-foot">
+    <span><b>WiFi 医生 · 界面重塑提案 v3.0</b> — 8 个源文件，含交互原型与图标资源</span>
+    <span>UI Designer · 2026.12.16</span>
+  </footer>
+</div>
+
+<script>
+/* ============================================================
+   图标（与 Android VectorDrawable 同一套路径）
+   ============================================================ */
+let _iconSeq = 0;
+function iconSVG(size, opts) {
+  opts = opts || {};
+  const id = 'ig' + (++_iconSeq);
+  const mono = !!opts.mono;
+  const rounded = opts.rounded !== false;
+  const bg = (mono || opts.noBg) ? '' : `<rect x="0" y="0" width="108" height="108" rx="${rounded ? 24 : 0}" fill="url(#${id})"/>`;
+  const defs = mono ? '' : `<defs>
+      <radialGradient id="${id}" cx="30%" cy="22%" r="94%">
+        <stop offset="0" stop-color="#259270"/><stop offset=".55" stop-color="#10634C"/><stop offset="1" stop-color="#073E30"/>
+      </radialGradient>
+    </defs>`;
+  const g = opts.glyphOnly ? '' : `
+    <g fill="none" stroke="${opts.fg || '#fff'}" stroke-width="6.2" stroke-linecap="round">
+      <path d="M31.4,33.04 A29.5,29.5 0 0 1 76.6,33.04"/>
+      <path d="M38.68,39.14 A20,20 0 0 1 69.32,39.14"/>
+      <path d="M45.96,45.25 A10.5,10.5 0 0 1 62.04,45.25"/>
+    </g>
+    <circle cx="54" cy="52" r="4.3" fill="${opts.fg || '#fff'}"/>
+    <path d="M23,74 H37 L43.5,64.5 L50.5,84.5 L57.5,69.5 L61.5,74 H85" fill="none" stroke="${mono ? '#fff' : (opts.pulse || '#9AF2CE')}" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WiFi 医生图标">${defs}${bg}${g}</svg>`;
+}
+
+/* 线性小图标（24 网格，与 res/drawable/ic_*.xml 对应） */
+const IC = {
+  check: '<path d="M5 12.6l5 4.9L19 7.2"/>',
+  alert: '<path d="M12 4.2v9.2"/><path d="M12 17.6v.8"/>',
+  close: '<path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6"/>',
+  arrow: '<path d="M4 12h16M14 6l6 6-6 6"/>',
+  chevR: '<path d="M9 5.5l6.5 6.5L9 18.5"/>',
+  chevD: '<path d="M5.5 9L12 15.5 18.5 9"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.6v4.6l3.2 1.9"/>',
+  wifi: '<path d="M2.6 9.2C6.2 5.7 17.8 5.7 21.4 9.2"/><path d="M6.1 12.5c2.6-2.4 9.2-2.4 11.8 0"/><path d="M9.6 15.8c1.4-1.4 3.4-1.4 4.8 0"/><circle cx="12" cy="19.4" r="1.4" fill="currentColor" stroke="none"/>',
+  pulse: '<path d="M2.5 12H7l2.6-5.2 3.6 10.4 2.4-6.2 1.6 1H21.5"/>',
+  globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c-3.6 3.6-3.6 14 0 17.6 3.6-3.6 3.6-14 0-17.6z"/>',
+  link: '<path d="M10 13.5a5 5 0 0 0 7.5.5l3-3A5 5 0 1 0 13.5 4l-1.8 1.7M14 10.5a5 5 0 0 0-7.5-.5l-3 3A5 5 0 0 0 10.5 20l1.7-1.7"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M16.2 16.2L21 21"/>',
+  shield: '<path d="M12 3.2L19 6v5.2c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z"/><path d="M9 11.9l2.3 2.3 3.9-4.3"/>',
+  copy: '<rect x="9" y="9" width="10" height="10" rx="2"/><path d="M5 15V5h10"/>'
+};
+function I(name, size, sw) {
+  return `<svg width="${size || 18}" height="${size || 18}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw || 2}" stroke-linecap="round" stroke-linejoin="round" style="flex:none;display:block">${IC[name]}</svg>`;
+}
+
+/* ============================================================
+   演示数据（与 App 诊断引擎输出结构一致）
+   ============================================================ */
+const BAD = {
+  level: 'BAD', tone: ['#FAE8E5', '#C63C33', '#8A221B'], tag: '发现问题', time: '12-16 01:58',
+  title: 'IPv4 网页连接间歇性失败',
+  summary: '4 层检查：网页连接异常，其余 3 层正常。',
+  layers: [
+    { name: '手机 ↔ 路由器', icon: 'wifi', state: 'good', word: '正常', note: '信号 -35dBm · 丢包 0%' },
+    { name: '路由器 ↔ 外网', icon: 'globe', state: 'good', word: '正常', note: '丢包 0% · 平均 19ms' },
+    { name: '网页连接', icon: 'link', state: 'bad', word: '异常', note: 'IPv4 连接 0/6 成功' },
+    { name: '域名解析', icon: 'search', state: 'good', word: '正常', note: '2/2 正常 · 约 23ms' }
+  ],
+  monitor: {
+    sec: 180, rounds: 90, events: 2, gw: 0, tcp: 18,
+    list: [
+      { at: '01:22:10', dur: 42, kind: '仅 IPv4 网页连接断（ping 正常）' },
+      { at: '01:23:02', dur: 18, kind: '仅 IPv4 网页连接断（ping 正常）' }
+    ]
+  },
+  findings: [{
+    lvl: 'bad', title: 'IPv4 网页连接间歇性失败',
+    detail: '共测试外网 TCP 443 连接 6 次：成功 0 次、超时 6 次（单次最长等 2.5 秒）。同一时间到路由器 TCP 正常；ping 外网丢包 0%、延迟正常；IPv6 网页连接正常；IPv4 UDP 域名查询正常。「ping 通、IPv6 通、UDP 通，唯独新建 IPv4 TCP 被丢弃」是光猫 NAT 会话表满或运营商侧会话限制的典型特征，Wi-Fi 和宽带线路本身没有断。'
+  }],
+  actions: [
+    { title: '重启光猫，先清空会话表', where: '家里的电信光猫（不是小米路由器）', how: '拔掉光猫电源，等 30 秒再插上，等 3 分钟指示灯稳定后点「开始诊断」复测。', why: '重启会清空光猫的 NAT 会话表。如果马上恢复、过一阵又复发，基本就能确定是会话表被占满。' },
+    { title: '限制 NAS 和下载类应用的连接数', where: '绿联 DX4600 的下载 / 同步 / Docker 应用', how: '把 BT、网盘同步、相册备份的最大连接数设到 200～300，观察一天是否还断流。', why: 'NAS 长时间挂机是占满光猫会话表的最大嫌疑，连接数有上限后表就不会被耗光。' },
+    { title: '光猫改桥接，让小米 BE6500 Pro 拨号', where: '打 10000 让电信改，然后在小米 Wi-Fi App 里设置', how: '光猫改桥接后，在小米 Wi-Fi App → 常用设置 → 上网设置里改 PPPoE 拨号，填入宽带账号密码。', why: '去掉一层光猫 NAT，让性能强的小米路由器负责拨号和会话表，从根上减少这类断流。' }
+  ],
+  extra: [
+    { title: '仍然复发就报修', where: '电信 10000 宽带报障', how: '告诉师傅：重启光猫后 IPv4 新建 TCP 恢复，过几小时又超时；IPv6、ping、UDP 都正常，网关和光猫管理页能打开。', why: '这组现象指向光猫会话表容量或局端限制，需要机房侧核查或更换光猫。' }
+  ]
+};
+
+const GOOD = {
+  level: 'GOOD', tone: ['#E3F4EC', '#1B9468', '#0F5B40'], tag: '一切正常', time: '12-16 02:06',
+  title: '当前网络正常',
+  summary: '4 层检查全部通过，无线、宽带和网页连接都正常。',
+  layers: [
+    { name: '手机 ↔ 路由器', icon: 'wifi', state: 'good', word: '正常', note: '信号 -35dBm · 丢包 0%' },
+    { name: '路由器 ↔ 外网', icon: 'globe', state: 'good', word: '正常', note: '丢包 0% · 平均 14ms' },
+    { name: '网页连接', icon: 'link', state: 'good', word: '正常', note: 'IPv4 连接 6/6 成功' },
+    { name: '域名解析', icon: 'search', state: 'good', word: '正常', note: '2/2 正常 · 约 28ms' }
+  ],
+  monitor: null,
+  findings: [{
+    lvl: 'good', title: '本次未发现异常',
+    detail: '手机到路由器、路由器到外网、IPv4 网页连接（并对比 IPv6 和 UDP）以及域名解析全部正常，没有需要立刻处理的问题，不用改设置。'
+  }],
+  actions: [],
+  extra: [
+    { title: '问题偶尔出现时，用连续监测抓现行', where: '首页「连续监测 3 分钟」', how: '站在出问题的位置点它，正常用手机 3 分钟；结束会列出断了几次、断在哪一层。', why: '一次诊断只代表那 30 秒，间歇性故障需要连续采样才能抓到。' },
+    { title: '检查 NAS 连接数是否给光猫太大压力', where: '绿联 DX4600 的下载 / 同步应用', how: '把 BT、网盘同步等应用的最大连接数设上限；NAS 双网口同接一台交换机没问题。', why: '高连接数会慢慢占满光猫会话表，触发时表现为「只有 IPv4 网页打不开」。' }
+  ]
+};
+
+/* ============================================================
+   界面模板
+   ============================================================ */
+function statusbar() {
+  return `<div class="statusbar"><span>20:41</span><span class="sb-r">5G · 84%</span></div>`;
+}
+function appTop() {
+  return `<div class="a-top">
+    <span class="mark">${iconSVG(36, { rounded: false })}</span>
+    <span class="a-brand"><b>WiFi 医生</b><small>网络体检 · 本机完成</small></span>
+    <button class="a-help" type="button" aria-label="使用说明" data-action="help">?</button>
+  </div>`;
+}
+function gaugeSVG(rssi) {
+  const q = Math.max(0, Math.min(1, (rssi + 90) / 50));
+  return `<svg viewBox="0 0 96 96" aria-hidden="true">
+    <path d="M22.54 73.46 A36 36 0 1 1 73.46 73.46" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="7.6" stroke-linecap="round"/>
+    <path d="M22.54 73.46 A36 36 0 1 1 73.46 73.46" fill="none" stroke="#8FF2CC" stroke-width="7.6" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${(100 - q * 100).toFixed(1)}"/>
+    <text x="48" y="52" text-anchor="middle" font-family="MiSans,PingFang SC,Microsoft YaHei,sans-serif" font-size="25" font-weight="700" fill="#fff">${rssi}</text>
+    <text x="48" y="68" text-anchor="middle" font-family="MiSans,PingFang SC,Microsoft YaHei,sans-serif" font-size="10" fill="rgba(255,255,255,.72)">dBm</text>
+  </svg>`;
+}
+function ringSVG(progress, label) {
+  const r = 32.5, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(1, progress)));
+  return `<div class="a-ring">
+    <svg viewBox="0 0 74 74" aria-hidden="true">
+      <circle cx="37" cy="37" r="${r}" fill="none" stroke="#E6EEEA" stroke-width="7"/>
+      <circle cx="37" cy="37" r="${r}" fill="none" stroke="#0F6B52" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 37 37)"/>
+    </svg>
+    <div class="a-ring-l"><b>${label}</b><small>进行中</small></div>
+  </div>`;
+}
+
+/* ---------- 首页 ---------- */
+function homeScreen(opts) {
+  opts = opts || {};
+  const last = opts.last === false ? '' : `
+    <button class="a-last" type="button" data-action="view-last">
+      <span class="dot" style="background:#C63C33"></span>
+      <span class="txt"><small>上次诊断 · 12-16 01:58</small><b>IPv4 网页连接间歇性失败</b></span>
+      <span class="view">查看</span>
+    </button>`;
+  return `${statusbar()}
+  <div class="scr">
+    ${appTop()}
+    <p class="a-tagline">站在出问题的地方，点一下，30 秒查清哪一层有问题。</p>
+
+    <section class="a-hero" aria-label="当前连接">
+      <div class="a-hero-top"><span class="a-live"></span><span>当前连接</span><span class="a-hero-chip">5G · 信道 44</span></div>
+      <div class="a-hero-mid">
+        <div class="a-hero-info">
+          <div class="a-ssid">Deer_5G</div>
+          <div class="a-rate">协商速率 2882 Mbps</div>
+          <span class="a-pill">${I('check', 11, 2.6)}系统判定可上网</span>
+        </div>
+        <div class="a-gauge">${gaugeSVG(-35)}</div>
+      </div>
+      <div class="a-hero-foot">
+        <div><small>网关</small><span>192.168.31.1</span></div>
+        <div><small>DNS</small><span>223.5.5.5</span></div>
+      </div>
+    </section>
+
+    <button class="a-cta" type="button" data-action="start-scan">
+      <span class="a-cta-ic">${I('pulse', 21, 2.4)}</span>
+      <span><b>开始诊断</b><small>站着别动，约 30 秒查 4 层网络</small></span>
+      <span class="arr">${I('arrow', 20, 2.2)}</span>
+    </button>
+
+    <button class="a-entry" type="button" data-action="start-monitor">
+      <span class="a-entry-ic">${I('clock', 19, 2)}</span>
+      <span><b>连续监测 3 分钟</b><small>问题偶尔出现时用，抓住间歇断网</small></span>
+      <span class="chev">${I('chevR', 17, 2.2)}</span>
+    </button>
+    ${last}
+
+    <div class="a-foot">${I('shield', 13, 1.9)}<span>全部检测在本机完成 · 不上传数据</span></div>
+  </div>`;
+}
+
+/* ---------- 诊断中 ---------- */
+const SCAN_STEPS = ['读取当前连接', '测试手机 → 路由器', '测试路由器 → 外网', '对照测试网页连接', '检查域名解析与周边', '生成诊断报告'];
+const SCAN_SUBS = ['读取当前连接…', '测试手机到路由器（约 10 秒）…', '测试路由器到外网（约 10 秒）…', '对照测试 IPv4 网页连接 / IPv6 / UDP…', '检查域名解析与周边 Wi-Fi…', '生成诊断报告…'];
+function scanScreen(now, sub) {
+  now = Math.max(0, Math.min(5, now));
+  const rows = SCAN_STEPS.map(function (label, i) {
+    const cls = i < now ? 'done' : (i === now ? 'now' : '');
+    const inner = i < now ? I('check', 11, 2.8) : (i === now ? I('pulse', 11, 2.6) : '');
+    return `<div class="a-step-row ${cls}"><span class="b">${inner}</span><span>${label}</span></div>`;
+  }).join('');
+  return `${statusbar()}
+  <div class="scr">
+    ${appTop()}
+    <p class="a-tagline">站在出问题的地方，点一下，30 秒查清哪一层有问题。</p>
+    <section class="a-hero" aria-label="当前连接">
+      <div class="a-hero-top"><span class="a-live"></span><span>当前连接</span><span class="a-hero-chip">5G · 信道 44</span></div>
+      <div class="a-hero-mid">
+        <div class="a-hero-info">
+          <div class="a-ssid">Deer_5G</div>
+          <div class="a-rate">协商速率 2882 Mbps</div>
+          <span class="a-pill">${I('check', 11, 2.6)}系统判定可上网</span>
+        </div>
+        <div class="a-gauge">${gaugeSVG(-35)}</div>
+      </div>
+      <div class="a-hero-foot">
+        <div><small>网关</small><span>192.168.31.1</span></div>
+        <div><small>DNS</small><span>223.5.5.5</span></div>
+      </div>
+    </section>
+
+    <section class="a-scan" aria-label="正在检查网络">
+      <div class="a-scan-head">
+        ${ringSVG((now + 0.6) / 6, (now + 1) + '/6')}
+        <div>
+          <div class="a-scan-title">正在检查网络…</div>
+          <div class="a-scan-keep">请保持手机不动</div>
+          <div class="a-scan-sub">${sub || SCAN_SUBS[now]}</div>
+        </div>
+      </div>
+      <div class="a-steps">${rows}</div>
+    </section>
+  </div>`;
+}
+
+/* ---------- 连续监测中 ---------- */
+function fmtMMSS(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function monitorScreen(st) {
+  st = st || { elapsed: 83, rounds: 42, events: 1, rate: 98, sub: '正常用手机即可，发现断流会被记录下来' };
+  return `${statusbar()}
+  <div class="scr">
+    ${appTop()}
+    <p class="a-tagline">站在出问题的地方，点一下，30 秒查清哪一层有问题。</p>
+    <section class="a-hero" aria-label="当前连接">
+      <div class="a-hero-top"><span class="a-live"></span><span>当前连接</span><span class="a-hero-chip">5G · 信道 44</span></div>
+      <div class="a-hero-mid">
+        <div class="a-hero-info">
+          <div class="a-ssid">Deer_5G</div>
+          <div class="a-rate">协商速率 2882 Mbps</div>
+          <span class="a-pill">${I('check', 11, 2.6)}系统判定可上网</span>
+        </div>
+        <div class="a-gauge">${gaugeSVG(-35)}</div>
+      </div>
+      <div class="a-hero-foot">
+        <div><small>网关</small><span>192.168.31.1</span></div>
+        <div><small>DNS</small><span>223.5.5.5</span></div>
+      </div>
+    </section>
+
+    <section class="a-scan" aria-label="连续监测中">
+      <div class="a-scan-head">
+        <span class="a-entry-ic">${I('clock', 19, 2)}</span>
+        <div>
+          <div class="a-scan-title">连续监测中</div>
+          <div class="a-scan-keep" id="monSub">${st.sub}</div>
+        </div>
+      </div>
+      <div class="a-timer"><b id="monTimer">${fmtMMSS(st.elapsed)}</b><span>&nbsp;/ 03:00</span></div>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><b id="monRounds">${st.rounds} 轮</b><small>已完成</small></div>
+        <div class="stat"><b id="monEvents">${st.events} 次</b><small>断流</small></div>
+        <div class="stat"><b id="monRate">${st.rate}%</b><small>网页连接成功</small></div>
+      </div>
+      <button class="a-stop" type="button" id="monStop" data-action="stop-monitor">提前结束并出报告</button>
+    </section>
+  </div>`;
+}
+
+/* ---------- 结果报告 ---------- */
+function toneVars(d) { return `--tone-soft:${d.tone[0]};--tone:${d.tone[1]};--tone-ink:${d.tone[2]}`; }
+function toneIcon(d) { return d.level === 'BAD' ? 'close' : (d.level === 'WARN' ? 'alert' : 'check'); }
+
+function resultBody(d) {
+  const layers = d.layers.map(function (l) {
+    return `<div class="a-tile ${l.state}">
+      <div class="a-tile-top">${I(l.icon, 13, 2)}<span>${l.name}</span></div>
+      <b>${l.word}</b><small>${l.note}</small>
+    </div>`;
+  }).join('');
+
+  const counts = { good: 0, warn: 0, bad: 0 };
+  d.layers.forEach(function (l) { counts[l.state] = (counts[l.state] || 0) + 1; });
+  const rightParts = [];
+  if (counts.bad) rightParts.push(counts.bad + ' 项异常');
+  if (counts.warn) rightParts.push(counts.warn + ' 项隐患');
+  if (counts.good) rightParts.push(counts.good + ' 项正常');
+
+  let monitorCard = '';
+  if (d.monitor) {
+    const m = d.monitor;
+    const evs = m.list.map(function (e) {
+      return `<div class="mon-event"><b>${e.at} · 持续 ${e.dur} 秒</b><span>${e.kind}</span></div>`;
+    }).join('');
+    monitorCard = `<div class="a-card">
+      <div class="a-card-head">连续监测结果<span>${m.sec} 秒 · ${m.rounds} 轮</span></div>
+      <div class="stats">
+        <div class="stat"><b>${m.events} 次</b><small>断流次数</small></div>
+        <div class="stat"><b>${m.gw}%</b><small>网关失败率</small></div>
+        <div class="stat"><b>${m.tcp}%</b><small>网页连接失败率</small></div>
+      </div>${evs}
+    </div>`;
+  }
+
+  const badN = d.findings.filter(function (f) { return f.lvl === 'bad'; }).length;
+  const warnN = d.findings.filter(function (f) { return f.lvl === 'warn'; }).length;
+  const findRight = badN > 0 ? (badN + ' 项异常' + (warnN > 0 ? ' · ' + warnN + ' 项注意' : '')) : (warnN > 0 ? warnN + ' 项需注意' : '未发现异常');
+  const findings = d.findings.map(function (f, i) {
+    const ic = f.lvl === 'bad' ? 'close' : (f.lvl === 'warn' ? 'alert' : 'check');
+    const sep = i > 0 ? 'style="border-top:1px solid var(--a-line)"' : '';
+    return `<div class="a-find" ${sep}>
+      <span class="a-find-ic ${f.lvl}">${I(ic, 14, 2.6)}</span>
+      <div><b>${f.title}</b><p>${f.detail}</p></div>
+    </div>`;
+  }).join('');
+
+  function stepCard(a, i, soft) {
+    return `<div class="a-step ${soft ? 'soft' : ''}">
+      <div class="a-step-top"><span class="a-num">${i + 1}</span><h4>${a.title}</h4></div>
+      <div class="a-row"><span class="a-tag">在哪</span><p>${a.where}</p></div>
+      <div class="a-row"><span class="a-tag">怎么做</span><p>${a.how}</p></div>
+      <div class="a-row muted"><span class="a-tag">为什么</span><p>${a.why}</p></div>
+    </div>`;
+  }
+
+  const actions = d.actions.length
+    ? `<div class="a-sect"><h3>照着做，按顺序</h3><span>每改一项，回来再测</span></div>` + d.actions.map(function (a, i) { return stepCard(a, i, false); }).join('')
+    : (d.findings.length ? '' : `<div class="a-empty-tip">这次测量没有发现需要立刻处理的问题，不用改设置。如果问题还反复出现，用上面的「连续监测 3 分钟」抓一次。</div>`);
+
+  const extra = d.extra && d.extra.length
+    ? `<div class="a-sect"><h3>如果还反复出现</h3><span>进一步排查</span></div>` + d.extra.map(function (a, i) { return stepCard(a, i, true); }).join('')
+    : '';
+
+  return `
+    <section class="a-res" style="${toneVars(d)}">
+      <div class="a-res-top">
+        <span class="a-res-ic">${I(toneIcon(d), 22, 2.6)}</span>
+        <div>
+          <span class="tag">${d.tag} · 诊断时间 ${d.time}</span>
+          <h2>${d.title}</h2>
+        </div>
+      </div>
+      <p>${d.summary}</p>
+    </section>
+
+    <div class="a-card">
+      <div class="a-card-head">分层体检<span>${rightParts.join(' · ')}</span></div>
+      <div class="a-grid">${layers}</div>
+    </div>
+
+    ${monitorCard}
+
+    <div class="a-sect"><h3>发现了什么</h3><span>${findRight}</span></div>
+    <div class="a-card a-find-card">${findings}</div>
+
+    ${actions}
+    ${extra}
+
+    <div class="a-raw"><span>本次测量数据</span>${I('chevD', 18, 2.2)}</div>
+    <button class="a-copy" type="button" data-action="copy">${I('copy', 16, 1.9)}复制完整报告</button>
+    <p class="a-hint">在 WLAN 或小米 Wi-Fi App 里照做，改完再点上面的「开始诊断」对比。</p>`;
+}
+
+function resultScreen(d) {
+  return `${statusbar()}
+  <div class="scr" style="padding-top:2px">
+    ${appTop()}
+    <div style="height:10px"></div>
+    ${resultBody(d)}
+    <div class="a-foot">${I('shield', 13, 1.9)}<span>全部检测在本机完成 · 不上传数据</span></div>
+  </div>`;
+}
+
+/* ============================================================
+   挂载：封面图标、控件、设计系统
+   ============================================================ */
+document.getElementById('heroIcon').innerHTML = iconSVG(214);
+document.getElementById('tbBrand').insertAdjacentHTML('afterbegin', `<span style="display:inline-flex;width:24px;height:24px;border-radius:7px;overflow:hidden;flex:none">${iconSVG(24)}</span>`);
+document.getElementById('fmDot').innerHTML = I('close', 12, 2.8);
+
+/* 按钮里的图标 */
+document.getElementById('ctaIconMini').innerHTML = I('pulse', 21, 2.4);
+document.getElementById('ctaArrMini').innerHTML = I('arrow', 20, 2.2);
+document.getElementById('entryIconMini').innerHTML = I('clock', 19, 2);
+document.getElementById('entryChevMini').innerHTML = I('chevR', 17, 2.2);
+document.getElementById('tIco1').innerHTML = I('wifi', 13, 2);
+document.getElementById('tIco2').innerHTML = I('link', 13, 2);
+
+/* 色板 */
+const SWATCHES = [
+  ['纸白', '#F2F5F1'], ['墨色', '#14231E'], ['松绿', '#0F6B52'], ['深松', '#0B5341'],
+  ['薄荷', '#8FF2CC'], ['松绿浅', '#E2F1EA'],
+  ['正常', '#1B9468'], ['正常底', '#E3F4EC'],
+  ['注意', '#B8730A'], ['注意底', '#FCF0DA'],
+  ['异常', '#C63C33'], ['异常底', '#FAE8E5']
+];
+document.getElementById('swatches').innerHTML = SWATCHES.map(function (s) {
+  return `<div class="sw"><div class="chip" style="background:${s[1]}"></div><div class="info"><b>${s[0]}</b><span>${s[1]}</span></div></div>`;
+}).join('');
+
+/* 间距刻度 */
+const SPACES = [4, 8, 12, 16, 20, 24, 32];
+document.getElementById('spaceRow').innerHTML = SPACES.map(function (v) {
+  return `<div style="text-align:center"><i style="width:${v}px;height:${Math.min(60, 14 + v * 1.4)}px"></i><span>${v}</span></div>`;
+}).join('');
+
+/* 图标板 */
+document.getElementById('iconBoardBig').innerHTML = iconSVG(232);
+const SIZES = [96, 64, 48, 32, 24];
+document.getElementById('iconSizes').innerHTML = SIZES.map(function (s) {
+  return `<div class="sz">${iconSVG(s)}<span>${s}px</span></div>`;
+}).join('');
+document.getElementById('layerBg').innerHTML = iconSVG(112, { rounded: false, glyphOnly: true });
+document.getElementById('layerFg').innerHTML = iconSVG(112, { rounded: false, noBg: true, fg: '#0F6B52', pulse: '#1B9468' });
+document.getElementById('layerFull').innerHTML = iconSVG(112, { rounded: false });
+
+/* ============================================================
+   界面全景
+   ============================================================ */
+const GALLERY = [
+  { no: '01', en: 'Home', title: '首页 · 已连接', desc: '当前连接是主角：SSID、频段、环形信号表、协商速率、网关与 DNS。一个实心主按钮，一个次级入口，一张上次诊断卡。', html: homeScreen() },
+  { no: '02', en: 'Scanning', title: '诊断中', desc: '6 步清单 + 环形进度，当前步骤加粗并说明正在测什么；用户始终知道还剩几步。', html: scanScreen(2) },
+  { no: '03', en: 'Monitoring', title: '连续监测中', desc: '大号计时器配三个实时数字：已完成轮次、断流次数、网页连接成功率；随时可提前结束出报告。', html: monitorScreen() },
+  { no: '04', en: 'Report · Issue', title: '结果 · 发现问题', desc: '以 2026-12-16 凌晨实测的光猫会话异常为例：结论卡 → 四层体检 → 监测摘要 → 发现了什么 → 照着做。', html: resultScreen(BAD) },
+  { no: '05', en: 'Report · OK', title: '结果 · 一切正常', desc: '正常时也把四层体检摆出来，并给出「如果还反复出现」的进一步排查建议，不留空白。', html: resultScreen(GOOD) }
+];
+document.getElementById('gallery').innerHTML = GALLERY.map(function (g) {
+  return `<div class="g-item">
+    <div class="phone"><div class="phone-screen"><div class="scroll">${g.html}</div></div></div>
+    <div class="g-cap"><span class="g-no">NO. ${g.no} — ${g.en}</span><b>${g.title}</b><p>${g.desc}</p></div>
+  </div>`;
+}).join('');
+
+/* ============================================================
+   交互原型状态机
+   ============================================================ */
+const liveScroll = document.getElementById('liveScroll');
+let scenario = 'bad';
+let state = 'home';
+let timers = [];
+let scanTimer = null;
+let monTimer = null;
+let monState = null;
+
+function clearTimers() {
+  timers.forEach(function (t) { clearTimeout(t); clearInterval(t); });
+  timers = [];
+  if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+  if (monTimer) { clearInterval(monTimer); monTimer = null; }
+}
+function setHTML(html) {
+  liveScroll.innerHTML = html;
+  liveScroll.scrollTop = 0;
+}
+function showHome() {
+  clearTimers();
+  state = 'home';
+  setHTML(homeScreen());
+}
+function showResult() {
+  clearTimers();
+  state = 'result';
+  setHTML(resultScreen(scenario === 'bad' ? BAD : GOOD));
+}
+function startScan() {
+  clearTimers();
+  state = 'scan';
+  setHTML(scanScreen(0));
+  let step = 0;
+  scanTimer = setInterval(function () {
+    step++;
+    if (step >= 6) {
+      clearInterval(scanTimer);
+      scanTimer = null;
+      timers.push(setTimeout(showResult, 380));
+      return;
+    }
+    setHTML(scanScreen(step));
+  }, 760);
+  timers.push(scanTimer);
+}
+function startMonitor() {
+  clearTimers();
+  state = 'monitor';
+  monState = { elapsed: 0, rounds: 0, events: 0, rate: 100, sub: '正在检测 DNS、路由层级与周边 Wi-Fi…' };
+  setHTML(monitorScreen(monState));
+  let tick = 0;
+  monTimer = setInterval(function () {
+    tick++;
+    const el = Math.min(180, Math.floor(tick * 2.6));
+    const rounds = Math.min(90, Math.floor(el / 2));
+    const fail = rounds >= 26 ? 1 : 0;
+    const rate = rounds > 0 ? Math.max(82, 100 - Math.round(fail * 2.2)) : 100;
+    monState = {
+      elapsed: el, rounds: rounds, events: fail, rate: rate,
+      sub: tick < 3 ? '正在检测 DNS、路由层级与周边 Wi-Fi…' : '正常用手机即可，发现断流会被记录下来'
+    };
+    const subEl = document.getElementById('monSub');
+    const tEl = document.getElementById('monTimer');
+    const rEl = document.getElementById('monRounds');
+    const eEl = document.getElementById('monEvents');
+    const pEl = document.getElementById('monRate');
+    if (!tEl) { clearInterval(monTimer); monTimer = null; return; }
+    subEl.textContent = monState.sub;
+    tEl.textContent = fmtMMSS(monState.elapsed);
+    rEl.textContent = monState.rounds + ' 轮';
+    eEl.textContent = monState.events + ' 次';
+    pEl.textContent = monState.rate + '%';
+    if (el >= 180) { clearInterval(monTimer); monTimer = null; showResult(); }
+  }, 110);
+}
+function stopMonitor() {
+  if (monTimer) { clearInterval(monTimer); monTimer = null; }
+  const subEl = document.getElementById('monSub');
+  const btn = document.getElementById('monStop');
+  if (subEl) subEl.textContent = '正在收尾并生成报告…';
+  if (btn) { btn.disabled = true; btn.textContent = '正在生成报告…'; }
+  timers.push(setTimeout(showResult, 650));
+}
+
+liveScroll.addEventListener('click', function (e) {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const act = el.getAttribute('data-action');
+  if (act === 'start-scan') startScan();
+  else if (act === 'start-monitor') startMonitor();
+  else if (act === 'stop-monitor') stopMonitor();
+  else if (act === 'view-last') { scenario = 'bad'; syncSeg(); showResult(); }
+  else if (act === 'copy') {
+    const old = el.innerHTML;
+    el.innerHTML = I('check', 16, 2.4) + '已复制到剪贴板';
+    timers.push(setTimeout(function () { el.innerHTML = old; }, 1400));
+  } else if (act === 'help') {
+    const old = document.querySelector('.phone-screen');
+    if (!old) return;
+    const tip = document.createElement('div');
+    tip.textContent = '演示原型：真机上这里是「使用说明」';
+    tip.style.cssText = 'position:absolute;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(20,35,30,.92);color:#fff;font:500 12px/1.2 MiSans,PingFang SC,Microsoft YaHei,sans-serif;padding:10px 14px;border-radius:999px;white-space:nowrap;z-index:9;pointer-events:none;transition:opacity .3s ease;box-shadow:0 10px 24px -10px rgba(0,0,0,.5)';
+    old.appendChild(tip);
+    timers.push(setTimeout(function () { tip.style.opacity = '0'; }, 1400));
+    timers.push(setTimeout(function () { tip.remove(); }, 1750));
+  }
+});
+
+/* 场景切换 */
+const seg = document.getElementById('scenarioSeg');
+function syncSeg() {
+  seg.querySelectorAll('button').forEach(function (b) {
+    b.classList.toggle('on', b.getAttribute('data-sc') === scenario);
+  });
+}
+seg.addEventListener('click', function (e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  scenario = b.getAttribute('data-sc');
+  syncSeg();
+  if (state === 'result') showResult();
+});
+document.getElementById('resetBtn').addEventListener('click', showHome);
+
+showHome();
+</script>
+</body>
+</html>
