@@ -23,3 +23,5 @@ release-notes.md
 # 签名文件不进仓库：本地保留在 signing/ 下或 ~/.android/debug.keystore；
 # CI 构建前从 Actions Secret（WD_KEYSTORE_BASE64）还原到 signing/wifidoctor.keystore
 signing/
+
+# 构建输出与本地签名材料只保留在本机，不随仓库分发
