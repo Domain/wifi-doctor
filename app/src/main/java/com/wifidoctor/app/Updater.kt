@@ -24,7 +24,8 @@ import java.security.MessageDigest
 
 /**
  * 应用内自动更新（只依赖系统 API，不引入第三方库）：
- * 1. check()：依次查 version.json（GitHub raw / jsDelivr 镜像）和 GitHub Releases API，取最新版本与本机比较；
+ * 1. check()：依次查 version.json（局域网 Gitea 镜像 / GitHub raw / jsDelivr 镜像）和 GitHub Releases API，取最新版本与本机比较；
+ *    局域网 Gitea 能连上时只看它，不再等 GitHub（外网断开也能检查更新）；连不上则快速回退到外网镜像；
  * 2. download()：按清单里的多个地址依次下载 APK 到应用私有目录，并校验大小、包名、版本与签名；
  * 3. install()：通过内置的 UpdateFileProvider 把 APK 以 content:// 交给系统安装器覆盖安装。
  */
@@ -32,14 +33,23 @@ object Updater {
     const val REPO = "Domain/wifi-doctor"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases"
     const val RELEASES_API = "https://api.github.com/repos/$REPO/releases/latest"
+    /** 局域网 Gitea（端口 3333 是网页/API，SSH 推送走 222 端口） */
+    const val LAN_GITEA_BASE = "http://192.168.31.77:3333"
+    const val LAN_MANIFEST = "$LAN_GITEA_BASE/$REPO/raw/branch/main/version.json"
     private const val USER_AGENT = "WiFiDoctor-Android"
 
-    /** 版本清单地址：GitHub raw 优先，其次 jsDelivr 的几个 CDN 节点（国内网络更易访问） */
+    private data class ManifestSource(val url: String, val connectMs: Int, val readMs: Int, val lan: Boolean = false)
+
+    /**
+     * 版本清单地址：局域网 Gitea 镜像优先（1.5 秒内连不上就放弃），其次 GitHub raw 与 jsDelivr 节点。
+     * 只有局域网地址走明文 HTTP，其它更新地址均为 HTTPS。
+     */
     private val MANIFEST_URLS = listOf(
-        "https://raw.githubusercontent.com/$REPO/main/version.json",
-        "https://cdn.jsdelivr.net/gh/$REPO@main/version.json",
-        "https://fastly.jsdelivr.net/gh/$REPO@main/version.json",
-        "https://gcore.jsdelivr.net/gh/$REPO@main/version.json"
+        ManifestSource(LAN_MANIFEST, 1500, 2500, lan = true),
+        ManifestSource("https://raw.githubusercontent.com/$REPO/main/version.json", 4500, 5500),
+        ManifestSource("https://cdn.jsdelivr.net/gh/$REPO@main/version.json", 4500, 5500),
+        ManifestSource("https://fastly.jsdelivr.net/gh/$REPO@main/version.json", 4500, 5500),
+        ManifestSource("https://gcore.jsdelivr.net/gh/$REPO@main/version.json", 4500, 5500)
     )
 
     data class LocalVersion(val code: Int, val name: String)
@@ -113,19 +123,22 @@ object Updater {
         val candidates = ArrayList<UpdateInfo>()
         var lastError: String? = null
 
-        // 1) 版本清单（多个镜像，第一个成功的就用）
-        for (base in MANIFEST_URLS) {
+        // 1) 版本清单（内网 Gitea 优先，其次 GitHub raw / jsDelivr，第一个成功的就用）
+        var lanManifestOk = false
+        for (src in MANIFEST_URLS) {
             try {
-                val text = httpGetText("$base?t=${System.currentTimeMillis()}", 4500, 5500)
+                val text = httpGetText("${src.url}?t=${System.currentTimeMillis()}", src.connectMs, src.readMs)
                 candidates.add(parseManifest(text))
+                if (src.lan) lanManifestOk = true
                 break
             } catch (e: Exception) {
                 if (lastError == null) lastError = e.message
             }
         }
 
-        // 2) GitHub Releases API（CI 自动发布时生成，带安装包直链与更新说明）
-        try {
+        // 2) GitHub Releases API（CI 自动发布时生成，带安装包直链与更新说明）。
+        //    内网 Gitea 清单已经拿到时跳过：家里断开外网也能快速完成检查。
+        if (!lanManifestOk) try {
             val text = httpGetText("$RELEASES_API?t=${System.currentTimeMillis()}", 4500, 5500)
             parseRelease(text)?.let { rel ->
                 // Release 正文里带有 versionCode 标记；没有时用同版本清单里的 versionCode
@@ -198,7 +211,8 @@ object Updater {
                 val name = a.optString("name", "")
                 if (!name.endsWith(".apk", ignoreCase = true)) continue
                 val u = a.optString("browser_download_url", "").trim()
-                if (u.startsWith("https://")) {
+                // 允许 https，以及内网 Gitea 的明文 http（仅内网地址）
+                if (u.startsWith("https://") || (u.startsWith("http://") && isPrivateHost(u))) {
                     urls.add(u)
                     if (size == 0L) size = a.optLong("size", 0L)
                 }
@@ -224,6 +238,24 @@ object Updater {
             if (tail.contains("SHA-256") || tail.contains("versionCode")) b = b.substring(0, idx)
         }
         return b.trim()
+    }
+
+    /** 是否是内网 / 本机地址：只有这类地址允许走明文 HTTP（局域网 Gitea 更新源），其它一律 HTTPS */
+    internal fun isPrivateHost(url: String): Boolean {
+        val host = try {
+            java.net.URI(url).host ?: ""
+        } catch (_: Exception) {
+            ""
+        }.lowercase()
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        val parts = host.split(".")
+        if (parts.size != 4) return false
+        val nums = parts.map { it.toIntOrNull() ?: return false }
+        if (nums.any { it !in 0..255 }) return false
+        return nums[0] == 10 ||
+            (nums[0] == 192 && nums[1] == 168) ||
+            (nums[0] == 172 && nums[1] in 16..31) ||
+            nums[0] == 127
     }
 
     private fun httpGetText(url: String, connectMs: Int, readMs: Int): String {
@@ -262,7 +294,8 @@ object Updater {
             if (isCancelled()) throw CancelException()
             try {
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
+                    // 内网地址连不上时快速回退到下一个地址（例如不在家时跳过局域网 Gitea）
+                    connectTimeout = if (isPrivateHost(url)) 3000 else 8000
                     readTimeout = 20000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", USER_AGENT)
@@ -295,9 +328,8 @@ object Updater {
                     runCatching { conn.disconnect() }
                 }
                 if (part.length() < 1024L) throw IOException("下载的文件不完整")
-                if (info.sizeBytes > 0 && part.length() != info.sizeBytes) {
-                    throw IOException("文件大小不符（${part.length()}/${info.sizeBytes}）")
-                }
+                // 同一版本可能由内网 Gitea 与 GitHub 两个 CI 各自打包，APK 字节数可能略有差异，
+                // 所以不按清单里的 size 严格比对；是否完整可信由下面的包名 / versionCode / 签名校验兜底。
                 if (dest.exists()) dest.delete()
                 if (!part.renameTo(dest)) {
                     part.copyTo(dest, overwrite = true)

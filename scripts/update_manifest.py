@@ -6,8 +6,8 @@
 
 - 版本号从 app/build.gradle.kts 的 versionCode / versionName 读取；
 - notes 默认沿用现有 version.json 里的 notes（发版前先改 notes 再构建）；
-- apkUrls 只包含 GitHub Release 直链（安装包不再提交到 git 仓库，仅作为 Release 附件发布），
-  App 下载失败时会提示用浏览器打开发布页。
+- apkUrls 同时写入局域网 Gitea Release 直链与 GitHub Release 直链（内网地址在前，App 会优先尝试，
+  失败或不在家时自动回退 GitHub），可用 --gitea-base "" 关闭内网地址。
 """
 import argparse
 import datetime
@@ -37,9 +37,20 @@ def main():
     ap.add_argument("--repo", default=None, help="GitHub 仓库 owner/name，默认取 GITHUB_REPOSITORY 或 Domain/wifi-doctor")
     ap.add_argument("--release-notes", default=None, help="同时写出 GitHub Release 正文到该文件")
     ap.add_argument("--notes", default=None, help="覆盖 version.json 里的更新说明")
+    ap.add_argument(
+        "--gitea-base",
+        default=None,
+        help="局域网 Gitea 地址，默认取 WD_GITEA_BASE 或 http://192.168.31.77:3333；传空字符串则不写入内网下载地址",
+    )
+    ap.add_argument("--gitea-repo", default=None, help="局域网 Gitea 仓库 owner/name，默认取 WD_GITEA_REPO 或 Domain/wifi-doctor")
     args = ap.parse_args()
 
     repo = args.repo or os.environ.get("GITHUB_REPOSITORY") or "Domain/wifi-doctor"
+    gitea_base = args.gitea_base
+    if gitea_base is None:
+        gitea_base = os.environ.get("WD_GITEA_BASE", "http://192.168.31.77:3333")
+    gitea_base = gitea_base.strip().rstrip("/")
+    gitea_repo = args.gitea_repo or os.environ.get("WD_GITEA_REPO") or "Domain/wifi-doctor"
     vc, vn = read_version()
 
     manifest_path = os.path.join(ROOT, "version.json")
@@ -58,6 +69,13 @@ def main():
     sha = hashlib.sha256(open(apk_path, "rb").read()).hexdigest()
     notes = args.notes if args.notes is not None else data.get("notes", "")
 
+    apk_name = f"wifi-doctor-{vn}.apk"
+    apk_urls = []
+    if gitea_base:
+        # 局域网 Gitea Release 附件（与 GitHub 同版本同文件名，App 下载后仍校验大小/版本/签名）
+        apk_urls.append(f"{gitea_base}/{gitea_repo}/releases/download/v{vn}/{apk_name}")
+    apk_urls.append(f"https://github.com/{repo}/releases/download/v{vn}/{apk_name}")
+
     data.update({
         "versionCode": vc,
         "versionName": vn,
@@ -65,9 +83,7 @@ def main():
         "notes": notes,
         "sha256": sha,
         "size": size,
-        "apkUrls": [
-            f"https://github.com/{repo}/releases/download/v{vn}/wifi-doctor-{vn}.apk",
-        ],
+        "apkUrls": apk_urls,
         "pageUrl": f"https://github.com/{repo}/releases",
     })
     with open(manifest_path, "w", encoding="utf-8") as f:

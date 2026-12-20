@@ -1,12 +1,13 @@
 {
-  "versionCode": 13,
-  "versionName": "3.9",
-  "publishedAt": "2026-12-19",
-  "notes": "1. 继续修正「同一台路由器」识别：路由器为 IoT / 访客 / 隐藏回程等虚拟 AP 派生 BSSID 时，可能改写 MAC 首字节（如 A4:BA:70:51:E0:A3 → A6:BA:70:51:E0:A3）或只改末字节；现在按「同一物理设备」识别，这些虚拟 BSSID（含隐藏网络 SSID）都归为自家网络，不再计入干扰源、干扰计数、干扰分与信道推荐。\n2. 信道环境卡片与文本报告会在「同一路由器的其它 SSID」里列出这些自动识别的虚拟 SSID（含隐藏网络），并注明共享该信道不算干扰。\n3. 真实邻居仍按原规则统计：只有不属于自家设备的周边 Wi-Fi 才会触发 5G 信道干扰提示。",
+  "versionCode": 14,
+  "versionName": "3.10",
+  "publishedAt": "2026-12-20",
+  "notes": "1. 自动更新新增局域网 Gitea 源（http://192.168.31.77:3333/Domain/wifi-doctor）：在家时优先读取内网 version.json 并优先从内网 Release 下载，连不上会自动回退 GitHub raw / jsDelivr 与 GitHub Release。\n2. 仅对局域网地址 192.168.31.77 / 192.168.1.2 放行明文 HTTP，其它更新地址仍强制 HTTPS。\n3. 仓库新增 Gitea Actions 配置（.gitea/workflows/gitea-release.yml），推送到 Gitea 后可自动打包并发布 Gitea Release；GitHub Actions 工作流增加守卫，避免在 Gitea 上重复运行。",
   "apkUrls": [
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.9/wifi-doctor-3.9.apk"
+    "http://192.168.31.77:3333/Domain/wifi-doctor/releases/download/v3.10/wifi-doctor-3.10.apk",
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.10/wifi-doctor-3.10.apk"
   ],
   "pageUrl": "https://github.com/Domain/wifi-doctor/releases",
-  "sha256": "1a3dc0018b5c55038ed567f80bd2db0e6d2e88109a87d5fd6467fee60a1db7e2",
-  "size": 757013
+  "sha256": "b01b5c3ecbd0ba518febff56ffad20cc2d170221a1a1beecf3e2f2fe3567f9aa",
+  "size": 758745
 }

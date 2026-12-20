@@ -2143,7 +2143,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("检查更新失败")
             .setMessage(
-                "连不上更新服务器（$message）。\n\n可能是当前网络访问 GitHub 受限。可以稍后重试，或直接用浏览器打开发布页下载安装包。"
+                "连不上更新服务器（$message）。\n\n可能是当前网络无法访问更新源（内网 Gitea 镜像 / GitHub / jsDelivr）。在家时会优先走内网镜像；也可以稍后重试，或直接用浏览器打开发布页下载安装包。"
             )
             .setPositiveButton("重试") { _, _ -> checkUpdateManual() }
             .setNeutralButton("打开发布页") { _, _ -> openUpdatePage() }

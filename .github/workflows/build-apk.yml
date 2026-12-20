@@ -20,6 +20,8 @@ permissions:
 
 jobs:
   release:
+    # Gitea 也会读取 .github/workflows，这里加守卫：只在 GitHub 上运行，Gitea 用 .gitea/workflows 里的版本
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码

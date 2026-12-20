@@ -1,0 +1,212 @@
+name: 构建并发布 WiFi 医生（Gitea）
+
+# 局域网 Gitea（1.26，支持 Actions）上的自动打包与发布：
+# 推送到 main/master 自动编译 Release APK、创建/更新 Gitea Release（附件即内网下载源）、
+# 回写 version.json 并推送回本仓库。需要：
+#   1. 实例已启用 Actions 并注册了带 ubuntu-latest 标签的 act_runner；
+#   2. 仓库 设置 → Actions → Secrets 中添加 WD_KEYSTORE_BASE64（与 GitHub 相同的签名 keystore base64）；
+#   3. GITEA_TOKEN（Gitea Actions 自动提供）有仓库写权限；若实例未自动提供，请手动添加同名 Secret。
+# APK 不进 git，只作为 Release 附件。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - 'version.json'
+      - 'README.md'
+      - 'design/**'
+      - '.workbuddy/**'
+      - '*.apk'
+      - 'signing/**'
+
+jobs:
+  release:
+    # 只在非 GitHub 的 Gitea 上运行，避免 GitHub 重复构建
+    if: github.server_url != 'https://github.com'
+    runs-on: ubuntu-latest
+    env:
+      GITEA_BASE: http://192.168.31.77:3333
+    steps:
+      - name: 检出代码
+        uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 JDK 17
+        uses: https://github.com/actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 准备 Android SDK
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then SDK="$HOME/android-sdk"; fi
+          mkdir -p "$SDK"
+          if [ ! -d "$SDK/platforms/android-34" ] || [ ! -d "$SDK/build-tools/34.0.0" ]; then
+            SDKM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1 || true)
+            if [ -z "$SDKM" ]; then
+              echo "未找到 Android SDK / cmdline-tools，下载 commandline-tools..."
+              curl -fsSL --retry 3 -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+              rm -rf /tmp/cmdtools && mkdir -p /tmp/cmdtools
+              if command -v unzip >/dev/null 2>&1; then
+                unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+              else
+                python3 -m zipfile -e /tmp/cmdtools.zip /tmp/cmdtools
+              fi
+              mkdir -p "$SDK/cmdline-tools"
+              rm -rf "$SDK/cmdline-tools/latest"
+              mv /tmp/cmdtools/cmdline-tools "$SDK/cmdline-tools/latest"
+              SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+              chmod +x "$SDKM"
+            fi
+            yes | "$SDKM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+            "$SDKM" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0" >/dev/null || true
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          test -d "$SDK/platforms/android-34" || { echo "::error::Android SDK 缺少 platforms;android-34"; exit 1; }
+          test -d "$SDK/build-tools/34.0.0" || { echo "::error::Android SDK 缺少 build-tools;34.0.0"; exit 1; }
+
+      - name: 读取版本号
+        run: |
+          read VC VN <<< "$(python3 -c "import re; t=open('app/build.gradle.kts',encoding='utf-8').read(); print(re.search(r'versionCode\s*=\s*(\d+)',t).group(1), re.search(r'versionName\s*=\s*\"([^\"]+)\"',t).group(1))")"
+          echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VN" >> "$GITHUB_ENV"
+          echo "TAG=v$VN" >> "$GITHUB_ENV"
+          echo "本次构建：v$VN (versionCode $VC)"
+
+      - name: 还原签名密钥
+        env:
+          KEYSTORE_B64: ${{ secrets.WD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::缺少 Actions Secret：WD_KEYSTORE_BASE64（签名 keystore 的 base64）。请在 Gitea 仓库 设置 → Actions → Secrets 中添加后重跑本工作流。"
+            exit 1
+          fi
+          mkdir -p signing
+          printf '%s' "$KEYSTORE_B64" | base64 -d > signing/wifidoctor.keystore
+          ls -l signing/wifidoctor.keystore
+
+      - name: 编译 Release APK
+        run: |
+          set -e
+          chmod +x ./gradlew || true
+          if ./gradlew --version >/dev/null 2>&1; then
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          else
+            echo "Gradle wrapper 不可用，回退系统 gradle"
+            gradle assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: 整理产物
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::没有找到 release APK"; ls -R app/build/outputs/apk || true; exit 1; }
+          mkdir -p dist
+          cp "$APK" "dist/wifi-doctor-${VERSION_NAME}.apk"
+          ls -l dist
+
+      - name: 生成版本清单与发布说明
+        run: |
+          python3 scripts/update_manifest.py "dist/wifi-doctor-${VERSION_NAME}.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --gitea-base "$GITEA_BASE" \
+            --gitea-repo "$GITHUB_REPOSITORY" \
+            --release-notes release-notes.md
+
+      - name: 创建或更新 Gitea Release
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          API: http://192.168.31.77:3333/api/v1/repos/${{ github.repository }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::缺少 Gitea Actions 令牌（secrets.GITEA_TOKEN），无法发布 Release。"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error, uuid
+
+          api = os.environ["API"].rstrip("/")
+          token = os.environ["TOKEN"]
+          tag = os.environ["TAG"]
+          ver = os.environ["VERSION_NAME"]
+          sha = os.environ.get("GITHUB_SHA", "")
+          apk_name = f"wifi-doctor-{ver}.apk"
+          apk_path = f"dist/{apk_name}"
+          body = open("release-notes.md", encoding="utf-8").read()
+
+          def call(method, path, data=None, headers=None):
+              req = urllib.request.Request(api + path, data=data, method=method)
+              req.add_header("Authorization", "token " + token)
+              for k, v in (headers or {}).items():
+                  req.add_header(k, v)
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      raw = r.read()
+                      try:
+                          return r.status, json.loads(raw) if raw else None
+                      except ValueError:
+                          return r.status, raw.decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", "replace")
+
+          status, rel = call("GET", f"/releases/tags/{tag}")
+          if status == 200 and isinstance(rel, dict):
+              payload = {"name": f"WiFi 医生 {ver}", "body": body}
+              status, rel = call("PATCH", f"/releases/{rel['id']}",
+                                 json.dumps(payload).encode(),
+                                 {"Content-Type": "application/json"})
+              if status not in (200, 201):
+                  raise SystemExit(f"更新 Release 失败: HTTP {status} {rel}")
+          else:
+              payload = {"tag_name": tag, "name": f"WiFi 医生 {ver}", "body": body,
+                         "draft": False, "prerelease": False}
+              if sha:
+                  payload["target_commitish"] = sha
+              status, rel = call("POST", "/releases", json.dumps(payload).encode(),
+                                 {"Content-Type": "application/json"})
+              if status not in (200, 201) or not isinstance(rel, dict):
+                  raise SystemExit(f"创建 Release 失败: HTTP {status} {rel}")
+          rid = rel["id"]
+
+          _, full = call("GET", f"/releases/{rid}")
+          for a in (full or {}).get("assets", []) if isinstance(full, dict) else []:
+              if a.get("name") == apk_name:
+                  call("DELETE", f"/releases/{rid}/assets/{a['id']}")
+
+          content = open(apk_path, "rb").read()
+          boundary = "----wd" + uuid.uuid4().hex
+          parts = (
+              f"--{boundary}\r\n"
+              f"Content-Disposition: form-data; name=\"attachment\"; filename=\"{apk_name}\"\r\n"
+              f"Content-Type: application/vnd.android.package-archive\r\n\r\n"
+          ).encode() + content + f"\r\n--{boundary}--\r\n".encode()
+          status, resp = call("POST", f"/releases/{rid}/assets?name={apk_name}", parts,
+                              {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+          if status not in (200, 201):
+              raise SystemExit(f"上传附件失败: HTTP {status} {resp}")
+          print(f"Gitea Release {tag} 已更新，附件 {apk_name}（{len(content)} 字节）")
+          PY
+
+      - name: 回写版本清单
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          git config user.name "gitea-actions[bot]"
+          git config user.email "gitea-actions[bot]@users.noreply.local"
+          git config core.quotepath false
+          git add version.json
+          if git diff --cached --quiet; then
+            echo "没有需要提交的变更"
+            exit 0
+          fi
+          git commit -m "chore: 发布 WiFi 医生 ${VERSION_NAME} [skip ci]"
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::缺少 GITEA_TOKEN，无法回写 version.json"
+            exit 0
+          fi
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: Basic $AUTH" push "${GITEA_BASE}/${GITHUB_REPOSITORY}.git" "HEAD:${REF}"
