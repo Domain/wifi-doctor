@@ -8,7 +8,7 @@
 
 从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.10.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。
 
-局域网里也有一份镜像：`http://192.168.31.77:3333/Domain/wifi-doctor`（网页、raw 清单、Release 附件都在；3.10 起 App 的自动更新在家会优先走它）。安装包只作为 Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
+安装包只作为 Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
 
 装好 3.4 及之后的版本不用再手动传 APK：App 会在启动时检查新版本，首页出现「发现新版本」横幅后点「立即更新」即可；也可以随时点首页底部的「检查更新」。
 
@@ -58,11 +58,8 @@
 > - 路由器派生 IoT / 访客 / 隐藏回程 SSID 时，可能改写 MAC 首字节（`A4:BA:70:51:E0:A3` → `A6:BA:70:51:E0:A3`），这类虚拟 BSSID 以前只比前 5 字节会漏判；现在按「后 5 字节一致 + 首字节仅低 3 位不同」或「前 5 字节一致」判定为同一台设备，隐藏网络 SSID 也一并归为自家网络。
 > - 自家虚拟 AP 不再计入干扰源、干扰计数、干扰分与信道推荐；卡片和报告在「同一路由器的其它 SSID」里列出它们。
 
-> 3.10 增加局域网 Gitea 镜像与内网更新源：
-> - **内网更新源**：`version.json` 的 `apkUrls` 同时写入局域网 Gitea Release 直链（在前）与 GitHub Release 直链（兜底）；App 检查更新时先试内网 `version.json`（1.5 秒连不上就放弃），内网清单一旦拿到就不再等 GitHub，外网断开也能检查和更新；不在家或内网没发布时自动回退 GitHub / jsDelivr。
-> - **明文 HTTP 仅放行内网**：通过 `network_security_config.xml` 只对 `192.168.31.77`、`192.168.1.2` 允许 HTTP，其它更新地址仍强制 HTTPS；APK 下载后仍校验包名、versionCode 与签名。
-> - **Gitea 自动打包**：新增 `.gitea/workflows/gitea-release.yml`，推送到 Gitea 后自动编译、创建/更新 Gitea Release、上传 APK 并回写 `version.json`；GitHub 工作流加了 `github.server_url` 守卫，不会在 Gitea 上重复跑。
-> - **版本校验放宽**：内网与 GitHub 两个 CI 可能各自打包，APK 字节数未必完全一致，因此下载后不再按 `size` 严格比对，改由包名、versionCode、签名校验保证完整可信。
+> 3.10 自动更新细节调整：
+> - **下载校验放宽**：APK 下载完成后以包名、versionCode 与签名比对为准，不再严格比对文件字节数，以兼容不同构建环境产物大小的细微差异；完整性与签名校验保持不变。
 
 ## 怎么用（三步）
 
@@ -79,8 +76,7 @@
 - 手动：点首页底部的 **「检查更新」**，会显示当前版本；有新版时弹出更新说明，点「立即更新」下载并安装。
 - 自动：每次启动会在后台检查一次（6 小时内最多一次），发现新版本时首页连接卡下方出现橙色横幅。下载完成后自动调起系统安装器；第一次会要求允许「WiFi 医生」安装未知应用，授权后返回 App 会自动继续安装。
 - 覆盖安装会保留「上次诊断」报告和已标记的 mesh 节点名称。如果提示签名不一致（例如以前装的是别处编译的包），需要先卸载旧版再装。
-- 3.10 起在家（能连上 `192.168.31.77:3333`）会**优先读内网 Gitea 的 `version.json` 与 Release 安装包**，内网清单拿到后不再等待外网；不在家或内网没发布对应版本时自动回退 GitHub raw / jsDelivr 与 GitHub Release。
-- 下载失败时会给出「重试」和「用浏览器下载」；网络访问 GitHub 受限时也可以用浏览器打开发布页 `https://github.com/Domain/wifi-doctor/releases` 或内网 `http://192.168.31.77:3333/Domain/wifi-doctor/releases` 手动下载。
+- 下载失败时会给出「重试」和「用浏览器下载」；网络访问 GitHub 受限时也可以用浏览器打开发布页 `https://github.com/Domain/wifi-doctor/releases` 手动下载。
 
 ### 当前连的是哪个 mesh 节点？
 
@@ -137,14 +133,14 @@
 - **Android 13+ 附近设备权限**：用于扫描周边 Wi-Fi。
 - **安装未知应用权限**（Android 8+）：仅用于自动更新时调起系统安装器安装新版本 APK。
 - 探测内容：ping、TCP 连接测试、UDP DNS 查询、系统 DNS 解析、扫描周边 Wi-Fi，全部在手机本地发起，只做连通性测试，**不上传任何数据、不收集任何信息**。
-- 自动更新只会在检查版本时访问更新源（优先局域网 Gitea，回退 GitHub / jsDelivr）获取版本号和安装包，不发送任何诊断数据；只有内网 Gitea 地址使用明文 HTTP，其它更新地址强制 HTTPS。
+- 自动更新只会在检查版本时访问 GitHub（或 jsDelivr 镜像）获取版本号和安装包，不发送任何诊断数据。
 
 ## 关于源码
 
 - 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.10（versionCode 14）。
 - 主要文件（`app/src/main/java/com/wifidoctor/app/`）：
   - `MainActivity.kt`：界面骨架、首页连接卡、6 步诊断进度、3 分钟连续监测、结构化报告渲染、报告 JSON 持久化、自动更新横幅/弹窗/下载进度
-  - `Updater.kt`：自动更新核心（内网 Gitea / GitHub raw / jsDelivr 多源检查与回退、下载与校验、签名比对、`UpdateFileProvider` 把 APK 交给系统安装器）
+  - `Updater.kt`：自动更新核心（GitHub raw / jsDelivr 多源检查与回退、下载与校验、签名比对、`UpdateFileProvider` 把 APK 交给系统安装器）
   - `UiKit.kt`：设计 token（`Palette`）、圆角/水波纹/文本工具、环形信号表 `RingGaugeView`、环形进度 `RingProgressView`
   - `NetProbe.kt`：ping / DNS / **TCP 443 对照探测 / IPv6 / UDP DNS** / 双 NAT 探测与输出解析
   - `WifiProbe.kt`：读取当前 Wi-Fi（含 Wi-Fi 标准）、IP 配置（含 IPv6 地址）、扫描周边 AP
@@ -174,16 +170,3 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 ```
 
 产物在 `app/build/outputs/apk/debug/app-debug.apk`。仓库也保留了 GitHub Actions 配置（`.github/workflows/build-apk.yml`）可用于云端构建；首次使用前需在 GitHub 仓库 Settings → Secrets and variables → Actions 添加 `WD_KEYSTORE_BASE64`（签名 keystore 的 base64，单行）。
-
-### 局域网 Gitea 镜像与自动打包
-
-- 远程仓库：`origin` 指向 GitHub，`local` 指向局域网 Gitea。
-  - `origin  https://github.com/Domain/wifi-doctor.git`
-  - `local   ssh://git@192.168.31.77:222/Domain/wifi-doctor.git`（SSH 端口 222，用 `~/.ssh/id_ed25519` 公钥认证；网页与 API 是 `http://192.168.31.77:3333`）
-  - 日常推送：`git push origin main && git push local main`（两个远程分别推送；`main` 默认跟踪 `origin/main`）。
-- Gitea Actions：实例已启用 Actions，并会读取 `.gitea/workflows/` 与 `.github/workflows/`。`.gitea/workflows/gitea-release.yml` 负责在 Gitea 上构建并发布，前提：
-  1. 有注册到该 Gitea、标签含 `ubuntu-latest` 的 act_runner；
-  2. 仓库 `设置 → Actions → Secrets` 添加 `WD_KEYSTORE_BASE64`（与 GitHub 相同的签名 keystore base64），用于产出可覆盖安装的 APK；
-  3. `secrets.GITEA_TOKEN` 可用（Gitea Actions 自动提供）；若没有，需手动添加一个有仓库写权限的令牌 Secret。
-- GitHub CI 与 Gitea CI 各自构建并回写各自仓库的 `version.json`；`version.json` 里的 `apkUrls` 同时包含内网 Gitea 直链与 GitHub 直链，`sha256`/`size` 记录的是该次构建产物。
-- 如果 Gitea 端没有 runner，推送到 Gitea 不会自动出包；此时 GitHub CI 完成后执行 `git pull origin main && git push local main` 可把 GitHub 构建出的 `version.json` 同步过去，但 Gitea 上仍需有 `v<版本>` Release 附件，内网下载才会生效（可在 Gitea 网页手动创建 Release 并上传 `dist/wifi-doctor-<版本>.apk`，或配好 runner 后让工作流自动完成）。
