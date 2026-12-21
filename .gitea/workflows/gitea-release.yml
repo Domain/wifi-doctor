@@ -2,10 +2,19 @@ name: 构建并发布 WiFi 医生（Gitea）
 
 # 局域网 Gitea（1.26，支持 Actions）上的自动打包与发布：
 # 推送到 main/master 自动编译 Release APK、创建/更新 Gitea Release（附件即内网下载源）、
-# 回写 version.json 并推送回本仓库。需要：
-#   1. 实例已启用 Actions 并注册了带 ubuntu-latest 标签的 act_runner；
-#   2. 仓库 设置 → Actions → Secrets 中添加 WD_KEYSTORE_BASE64（与 GitHub 相同的签名 keystore base64）；
-#   3. GITEA_TOKEN（Gitea Actions 自动提供）有仓库写权限；若实例未自动提供，请手动添加同名 Secret。
+# 回写 version.json 并推送回本仓库。
+#
+# 全部依赖走国内镜像，且不使用任何外部 Action（steps 里没有 uses）：
+#   - 代码检出：内网 Gitea 的 git + GITEA_TOKEN
+#   - JDK 17：华为云镜像
+#   - Gradle 8.7：腾讯云镜像
+#   - Android SDK（platforms;android-34 + build-tools;34.0.0）：腾讯云镜像，直接解压，不走 dl.google.com
+#   - Maven 依赖：阿里云仓库（配置在 settings.gradle.kts，google/mavenCentral 兜底）
+#
+# 需要：
+#   1. 实例已启用 Actions 并注册了带 ubuntu-latest 标签的在线 runner；
+#   2. 仓库 设置 → Actions → Secrets 中添加 WD_KEYSTORE_BASE64（签名 keystore 的 base64，与 GitHub 相同）；
+#   3. GITEA_TOKEN（Gitea Actions 自动提供）有仓库写权限；若未自动提供，请手动添加同名 Secret。
 # APK 不进 git，只作为 Release 附件。
 on:
   workflow_dispatch:
@@ -26,51 +35,111 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITEA_BASE: http://192.168.31.77:3333
+      MIRROR_JAVA: https://repo.huaweicloud.com/openjdk/17.0.2/openjdk-17.0.2_linux-x64_bin.tar.gz
+      MIRROR_GRADLE: https://mirrors.cloud.tencent.com/gradle/gradle-8.7-bin.zip
+      MIRROR_ANDROID_SDK: https://mirrors.cloud.tencent.com/AndroidSDK
+      ANDROID_PLATFORM_ZIP: platform-34-ext7_r03.zip
+      ANDROID_BUILD_TOOLS_ZIP: build-tools_r34-linux.zip
     steps:
-      - name: 检出代码
-        uses: https://github.com/actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: 安装 JDK 17
-        uses: https://github.com/actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: 准备 Android SDK
+      - name: 检出代码（内网 Gitea）
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          REF: ${{ github.ref_name }}
         run: |
           set -e
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then SDK="$HOME/android-sdk"; fi
-          mkdir -p "$SDK"
-          if [ ! -d "$SDK/platforms/android-34" ] || [ ! -d "$SDK/build-tools/34.0.0" ]; then
-            SDKM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1 || true)
-            if [ -z "$SDKM" ]; then
-              echo "未找到 Android SDK / cmdline-tools，下载 commandline-tools..."
-              curl -fsSL --retry 3 -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-              rm -rf /tmp/cmdtools && mkdir -p /tmp/cmdtools
-              if command -v unzip >/dev/null 2>&1; then
-                unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
-              else
-                python3 -m zipfile -e /tmp/cmdtools.zip /tmp/cmdtools
-              fi
-              mkdir -p "$SDK/cmdline-tools"
-              rm -rf "$SDK/cmdline-tools/latest"
-              mv /tmp/cmdtools/cmdline-tools "$SDK/cmdline-tools/latest"
-              SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
-              chmod +x "$SDKM"
-            fi
-            yes | "$SDKM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
-            "$SDKM" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0" >/dev/null || true
+          cd "${GITHUB_WORKSPACE:-$PWD}"
+          git init -q .
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "${GITEA_BASE}/${GITHUB_REPOSITORY}.git"
+          if [ -n "$TOKEN" ]; then
+            AUTH=$(printf '%s:%s' "${GITHUB_ACTOR:-Domain}" "$TOKEN" | base64 | tr -d '\n')
+            git -c http.extraheader="Authorization: Basic $AUTH" fetch -q origin "$REF"
+          else
+            git fetch -q origin "$REF"
           fi
+          git checkout -q -B "$REF" FETCH_HEAD
+          git config user.name "gitea-actions[bot]"
+          git config user.email "gitea-actions[bot]@local"
+          git config core.quotepath false
+          echo "已检出 $(git rev-parse --short HEAD)（分支 $REF）"
+
+      - name: 检查基础工具
+        run: |
+          set -e
+          need=""
+          for t in curl unzip git python3; do
+            command -v "$t" >/dev/null 2>&1 || need="$need $t"
+          done
+          if [ -n "$need" ]; then
+            echo "缺少工具:$need，改用阿里云 Ubuntu 镜像安装"
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu#http://mirrors.aliyun.com/ubuntu#g' /etc/apt/sources.list.d/ubuntu.sources
+            fi
+            if [ -f /etc/apt/sources.list ]; then
+              sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu#http://mirrors.aliyun.com/ubuntu#g' /etc/apt/sources.list
+            fi
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends $need
+          fi
+          git --version
+          python3 --version
+
+      - name: 安装 JDK 17（华为云镜像）
+        run: |
+          set -e
+          JDK_DIR="$HOME/jdk-17"
+          if [ ! -x "$JDK_DIR/bin/java" ]; then
+            mkdir -p "$JDK_DIR"
+            curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 -o /tmp/jdk17.tar.gz "$MIRROR_JAVA"
+            tar -xzf /tmp/jdk17.tar.gz -C "$JDK_DIR" --strip-components=1
+            rm -f /tmp/jdk17.tar.gz
+          fi
+          echo "JAVA_HOME=$JDK_DIR" >> "$GITHUB_ENV"
+          echo "$JDK_DIR/bin" >> "$GITHUB_PATH"
+          "$JDK_DIR/bin/java" -version 2>&1 | head -3
+
+      - name: 安装 Gradle 8.7（腾讯云镜像）
+        run: |
+          set -e
+          export JAVA_HOME="${JAVA_HOME:-$HOME/jdk-17}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          GRADLE_DIR="$HOME/gradle-8.7"
+          if [ ! -x "$GRADLE_DIR/bin/gradle" ]; then
+            curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 -o /tmp/gradle-8.7-bin.zip "$MIRROR_GRADLE"
+            unzip -q -o /tmp/gradle-8.7-bin.zip -d "$HOME"
+            rm -f /tmp/gradle-8.7-bin.zip
+          fi
+          chmod +x "$GRADLE_DIR/bin/gradle"
+          "$GRADLE_DIR/bin/gradle" --version | head -8
+
+      - name: 安装 Android SDK 34（腾讯云镜像）
+        run: |
+          set -e
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/platforms" "$SDK/build-tools" /tmp/sdk-dl
+          if [ ! -f "$SDK/platforms/android-34/android.jar" ]; then
+            curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 -o /tmp/sdk-dl/platform.zip "$MIRROR_ANDROID_SDK/$ANDROID_PLATFORM_ZIP"
+            unzip -q -o /tmp/sdk-dl/platform.zip -d "$SDK/platforms"
+          fi
+          if [ ! -x "$SDK/build-tools/34.0.0/aapt2" ]; then
+            curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 -o /tmp/sdk-dl/build-tools.zip "$MIRROR_ANDROID_SDK/$ANDROID_BUILD_TOOLS_ZIP"
+            mkdir -p /tmp/sdk-dl/bt
+            unzip -q -o /tmp/sdk-dl/build-tools.zip -d /tmp/sdk-dl/bt
+            rm -rf "$SDK/build-tools/34.0.0"
+            mv /tmp/sdk-dl/bt/android-14 "$SDK/build-tools/34.0.0"
+          fi
+          rm -rf /tmp/sdk-dl
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          test -d "$SDK/platforms/android-34" || { echo "::error::Android SDK 缺少 platforms;android-34"; exit 1; }
-          test -d "$SDK/build-tools/34.0.0" || { echo "::error::Android SDK 缺少 build-tools;34.0.0"; exit 1; }
+          printf 'sdk.dir=%s\n' "$SDK" > local.properties
+          test -f "$SDK/platforms/android-34/android.jar"
+          test -x "$SDK/build-tools/34.0.0/aapt2"
+          echo "Android SDK 就绪：$SDK"
 
       - name: 读取版本号
         run: |
+          set -e
           read VC VN <<< "$(python3 -c "import re; t=open('app/build.gradle.kts',encoding='utf-8').read(); print(re.search(r'versionCode\s*=\s*(\d+)',t).group(1), re.search(r'versionName\s*=\s*\"([^\"]+)\"',t).group(1))")"
           echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VN" >> "$GITHUB_ENV"
@@ -81,6 +150,7 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.WD_KEYSTORE_BASE64 }}
         run: |
+          set -e
           if [ -z "$KEYSTORE_B64" ]; then
             echo "::error::缺少 Actions Secret：WD_KEYSTORE_BASE64（签名 keystore 的 base64）。请在 Gitea 仓库 设置 → Actions → Secrets 中添加后重跑本工作流。"
             exit 1
@@ -92,16 +162,15 @@ jobs:
       - name: 编译 Release APK
         run: |
           set -e
-          chmod +x ./gradlew || true
-          if ./gradlew --version >/dev/null 2>&1; then
-            ./gradlew assembleRelease --no-daemon --stacktrace
-          else
-            echo "Gradle wrapper 不可用，回退系统 gradle"
-            gradle assembleRelease --no-daemon --stacktrace
-          fi
+          export JAVA_HOME="${JAVA_HOME:-$HOME/jdk-17}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          "$HOME/gradle-8.7/bin/gradle" assembleRelease --no-daemon --stacktrace --console=plain
 
       - name: 整理产物
         run: |
+          set -e
           APK="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK" || { echo "::error::没有找到 release APK"; ls -R app/build/outputs/apk || true; exit 1; }
           mkdir -p dist
@@ -110,6 +179,7 @@ jobs:
 
       - name: 生成版本清单与发布说明
         run: |
+          set -e
           python3 scripts/update_manifest.py "dist/wifi-doctor-${VERSION_NAME}.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --gitea-base "$GITEA_BASE" \
@@ -121,6 +191,7 @@ jobs:
           TOKEN: ${{ secrets.GITEA_TOKEN }}
           API: http://192.168.31.77:3333/api/v1/repos/${{ github.repository }}
         run: |
+          set -e
           if [ -z "$TOKEN" ]; then
             echo "::error::缺少 Gitea Actions 令牌（secrets.GITEA_TOKEN），无法发布 Release。"
             exit 1
@@ -195,8 +266,9 @@ jobs:
           TOKEN: ${{ secrets.GITEA_TOKEN }}
           REF: ${{ github.ref_name }}
         run: |
+          set -e
           git config user.name "gitea-actions[bot]"
-          git config user.email "gitea-actions[bot]@users.noreply.local"
+          git config user.email "gitea-actions[bot]@local"
           git config core.quotepath false
           git add version.json
           if git diff --cached --quiet; then
@@ -208,5 +280,9 @@ jobs:
             echo "::warning::缺少 GITEA_TOKEN，无法回写 version.json"
             exit 0
           fi
-          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-          git -c http.extraheader="Authorization: Basic $AUTH" push "${GITEA_BASE}/${GITHUB_REPOSITORY}.git" "HEAD:${REF}"
+          URL="${GITEA_BASE}/${GITHUB_REPOSITORY}.git"
+          AUTH_A=$(printf '%s:%s' "${GITHUB_ACTOR:-Domain}" "$TOKEN" | base64 | tr -d '\n')
+          if ! git -c http.extraheader="Authorization: Basic $AUTH_A" push "$URL" "HEAD:${REF}"; then
+            AUTH_B=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+            git -c http.extraheader="Authorization: Basic $AUTH_B" push "$URL" "HEAD:${REF}"
+          fi
