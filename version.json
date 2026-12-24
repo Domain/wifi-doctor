@@ -1,13 +1,13 @@
 {
-  "versionCode": 14,
-  "versionName": "3.10",
-  "publishedAt": "2026-12-20",
-  "notes": "1. 自动更新新增局域网 Gitea 源（http://192.168.31.77:3333/Domain/wifi-doctor）：在家时优先读取内网 version.json 并优先从内网 Release 下载，连不上会自动回退 GitHub raw / jsDelivr 与 GitHub Release。\n2. 仅对局域网地址 192.168.31.77 / 192.168.1.2 放行明文 HTTP，其它更新地址仍强制 HTTPS。\n3. 仓库新增 Gitea Actions 配置（.gitea/workflows/gitea-release.yml），推送到 Gitea 后可自动打包并发布 Gitea Release；GitHub Actions 工作流增加守卫，避免在 Gitea 上重复运行。",
+  "versionCode": 15,
+  "versionName": "3.11",
+  "publishedAt": "2026-12-24",
+  "notes": "1. 新增「只有 IPv6、没拿到 IPv4」诊断：设备连上 Wi-Fi 但 DHCPv4 未完成时（如电脑休眠唤醒后），明确提示并给出「重新连接 Wi-Fi → 关闭网卡省电 / 更新无线驱动 → 重启光猫和主路由」的顺序建议，不再笼统报「没有拿到正常的网络地址」。\n2. 首页连接卡片在同样情况下显示「只有 IPv6，未拿到 IPv4 地址」。\n3. 报告新增 IPv6 默认网关，文字报告区分 IPv4 未获取与正常地址。",
   "apkUrls": [
-    "http://192.168.31.77:3333/Domain/wifi-doctor/releases/download/v3.10/wifi-doctor-3.10.apk",
-    "https://github.com/Domain/wifi-doctor/releases/download/v3.10/wifi-doctor-3.10.apk"
+    "http://192.168.31.77:3333/Domain/wifi-doctor/releases/download/v3.11/wifi-doctor-3.11.apk",
+    "https://github.com/Domain/wifi-doctor/releases/download/v3.11/wifi-doctor-3.11.apk"
   ],
   "pageUrl": "https://github.com/Domain/wifi-doctor/releases",
-  "sha256": "5671ca091e1f26d43db10237e1dad2439a401907485ab96d29c1554950b6cf88",
-  "size": 758749
+  "sha256": "235f7e7983b32e310d0310c40d41bb65d2c30fe5d1f516f160f88cf7cc101d09",
+  "size": 759989
 }

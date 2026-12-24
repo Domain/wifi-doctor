@@ -51,6 +51,8 @@ data class NetConfig(
     val mtu: Int,
     val validated: Boolean,
     val ipv6: List<String> = emptyList(),
+    /** IPv6 默认网关（如 fe80::...），没有为空 */
+    val ipv6Gateway: String = "",
     /** 当前网络设置的 HTTP 代理（host:port），没有为空 */
     val httpProxy: String = "",
     /** 当前活动网络是否是 VPN */
@@ -145,7 +147,17 @@ object WifiProbe {
     fun netConfig(context: Context): NetConfig? {
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null
-        val network = cm.activeNetwork ?: return null
+        // 正常情况下用系统默认网络；IPv4 没拿到时系统可能暂时不算它“可用”，
+        // 这里兜底在当前所有网络里找一个 Wi-Fi，确保仍能读到 IPv6 等地址信息。
+        val network = cm.activeNetwork
+            ?: cm.allNetworks.firstOrNull { n ->
+                try {
+                    cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            ?: return null
         val lp = cm.getLinkProperties(network) ?: return null
         val caps = cm.getNetworkCapabilities(network)
 
@@ -160,6 +172,9 @@ object WifiProbe {
             .filterIsInstance<Inet6Address>()
             .filter { !it.isLinkLocalAddress && !it.isLoopbackAddress && !it.isAnyLocalAddress }
             .mapNotNull { it.hostAddress }
+        val ipv6Gw = lp.routes
+            .firstOrNull { it.isDefaultRoute && it.gateway is Inet6Address }
+            ?.gateway?.hostAddress?.substringBefore('%') ?: ""
         val proxy = try {
             lp.httpProxy?.let { if (!it.host.isNullOrEmpty()) "${it.host}:${it.port}" else "" } ?: ""
         } catch (_: Exception) {
@@ -179,6 +194,7 @@ object WifiProbe {
             mtu = lp.mtu,
             validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
             ipv6 = ipv6,
+            ipv6Gateway = ipv6Gw,
             httpProxy = proxy,
             vpn = vpn
         )

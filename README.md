@@ -1,4 +1,4 @@
-# WiFi 医生 3.10
+# WiFi 医生 3.11
 
 一个傻瓜式的家庭网络质量诊断工具：**站在出问题的地方不动，点一下，约 30 秒告诉你当前网络有没有问题、该按什么步骤修**。所有探测都在手机本地完成，不上传任何数据。
 
@@ -6,7 +6,7 @@
 
 ## 安装
 
-从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.10.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。
+从发布页 `https://github.com/Domain/wifi-doctor/releases` 下载最新版 `wifi-doctor-<版本>.apk`（例如 `wifi-doctor-3.11.apk`）传到手机（小米 K70）上安装；首次提示「未知来源」，允许即可。如果之前装过旧版，直接覆盖安装。
 
 安装包只作为 Release 附件发布，**不提交到 git 仓库**（APK 已加入 `.gitignore`）。
 
@@ -60,6 +60,11 @@
 
 > 3.10 自动更新细节调整：
 > - **下载校验放宽**：APK 下载完成后以包名、versionCode 与签名比对为准，不再严格比对文件字节数，以兼容不同构建环境产物大小的细微差异；完整性与签名校验保持不变。
+>
+> 3.11 新增「只有 IPv6、没拿到 IPv4」的诊断：
+> - **专门提示「有 IPv6 没 IPv4」**：设备连上 Wi-Fi、通过 SLAAC/DHCPv6 拿到 IPv6 地址，但 DHCPv4 没拿到 IPv4 地址/网关时（例如电脑休眠唤醒后），不再笼统报「没有拿到正常的网络地址」，而是明确说明「只有 IPv6、没拿到 IPv4 地址（DHCPv4 未完成）」，并给出「重新连接 Wi-Fi → 关闭网卡省电 / 更新无线驱动 → 重启光猫和主路由」的顺序建议。常见于唤醒后 DHCPv4 未重新协商、刚连上时 DHCP 请求丢了或路由器 DHCP 服务刚重启。
+> - **首页状态提示**：连接卡片的系统判定标签在同样情况下显示「只有 IPv6，未拿到 IPv4 地址」。
+> - **报告更完整**：新增 IPv6 默认网关；文字报告会区分「只有 IPv6，未获取到 IPv4 地址」与正常地址；分层体检第一层会直接写「只有 IPv6，未拿到 IPv4（DHCPv4 未完成）」。
 
 ## 怎么用（三步）
 
@@ -137,7 +142,7 @@
 
 ## 关于源码
 
-- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.10（versionCode 14）。
+- 纯 Kotlin + Android 原生 API，无第三方依赖。包名 `com.wifidoctor.app`，minSdk 26 / targetSdk 34，当前版本 3.11（versionCode 15）。
 - 主要文件（`app/src/main/java/com/wifidoctor/app/`）：
   - `MainActivity.kt`：界面骨架、首页连接卡、6 步诊断进度、3 分钟连续监测、结构化报告渲染、报告 JSON 持久化、自动更新横幅/弹窗/下载进度
   - `Updater.kt`：自动更新核心（GitHub raw / jsDelivr 多源检查与回退、下载与校验、签名比对、`UpdateFileProvider` 把 APK 交给系统安装器）

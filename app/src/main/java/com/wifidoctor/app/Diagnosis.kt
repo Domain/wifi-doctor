@@ -168,8 +168,23 @@ object Diagnosis {
         val stickyNode = meshPeer != null && meshPeer.rssi - conn.rssi >= 12
 
         // ---------- 1. 地址 / DHCP ----------
-        val dhcpBroken = net == null || net.ip.isEmpty() || net.ip.startsWith("169.254.") || net.gateway.isEmpty()
-        if (dhcpBroken) {
+        val ipv4Missing = net != null && (net.ip.isEmpty() || net.ip.startsWith("169.254."))
+        val ipv6Only = ipv4Missing && net?.ipv6?.isNotEmpty() == true
+        val dhcpBroken = net == null || ipv4Missing || net.gateway.isEmpty()
+        if (ipv6Only) {
+            val v6List = net?.ipv6 ?: emptyList()
+            val v6Gw = net?.ipv6Gateway?.takeIf { it.isNotEmpty() }
+            r.findings.add(
+                Finding(
+                    Level.BAD, "只有 IPv6、没拿到 IPv4 地址（DHCPv4 未完成）",
+                    "手机连上了 Wi-Fi，也通过 IPv6 拿到了地址（${v6List.take(2).joinToString("，")}" +
+                        (if (v6Gw != null) "，IPv6 网关 $v6Gw" else "") +
+                        "），但 IPv4 侧没有拿到地址/网关（当前 IPv4：${net?.ip?.ifEmpty { "空" } ?: "读取失败"}）。" +
+                        "IPv6 走 SLAAC/DHCPv6 不依赖 DHCPv4，所以会出现「显示已连接、有 IPv6，却没有 IPv4」：纯 IPv4 的网站和 App 会打不开或很慢。" +
+                        "常见于设备休眠唤醒后 DHCPv4 没重新协商、刚连上 Wi-Fi 时 DHCP 请求丢了、或路由器 DHCP 服务刚重启；重新连接 Wi-Fi 一般 1 秒内就能拿到 192.168.x.x 地址。"
+                )
+            )
+        } else if (dhcpBroken) {
             r.findings.add(
                 Finding(
                     Level.BAD, "没有拿到正常的网络地址",
@@ -695,20 +710,46 @@ object Diagnosis {
 
         // ---------- 建议步骤 ----------
         if (dhcpBroken) {
-            r.actions.add(
-                Action(
-                    "重启光猫和主路由", "光猫 + 厅里的小米 BE6500 Pro",
-                    "两样都断电 30 秒再通电，等 2 分钟完全启动后再测。",
-                    "DHCP 分配卡死时，重启通常能恢复。"
+            if (ipv6Only) {
+                r.actions.add(
+                    Action(
+                        "重新连接 Wi-Fi（先做这个）", "手机 WLAN 设置（电脑：断开后重新连接）",
+                        "关闭 Wi-Fi 再打开，或开关一次飞行模式，重新连上后再测。电脑上也可以先执行 ipconfig /renew 重新申请 IPv4 地址。",
+                        "重新连接会让设备完整重跑一次 DHCPv4，一般 1 秒内就能拿到 192.168.x.x 的地址和 IPv4 网关；IPv6 是独立的 SLAAC/DHCPv6，所以才会出现「有 IPv6、没 IPv4」。"
+                    )
                 )
-            )
-            r.actions.add(
-                Action(
-                    "检查 DHCP 是否冲突或地址池太小", "光猫 / 小米 Wi-Fi App",
-                    "确保光猫和主路由里只有一个在分配 IP；路由器的 DHCP 地址池至少留 50 个地址；顺便看看家里有没有另一个路由器也开着 DHCP。",
-                    "两个 DHCP 服务器或地址池耗尽，会让设备间歇性拿不到地址，iPad 尤其容易出现「长时间上不了网」。"
+                r.actions.add(
+                    Action(
+                        "如果休眠/待机唤醒后经常这样：关掉网卡省电并更新无线驱动",
+                        "电脑：设备管理器 → 网络适配器 → 无线网卡 → 属性；手机：WLAN 高级设置",
+                        "电脑上在网卡「电源管理」里取消勾选「允许计算机关闭此设备以节约电源」，并到网卡/主板官网更新无线驱动；手机上关闭 WLAN 的省电/休眠断开优化类选项后观察是否还复发。",
+                        "唤醒后无线驱动先恢复了 IPv6，却漏掉了 DHCPv4 请求，表现就是「连上了、有 IPv6、没有 IPv4」，手动重连一次才恢复。"
+                    )
                 )
-            )
+                r.actions.add(
+                    Action(
+                        "反复出现且重连也拿不到：重启光猫和主路由",
+                        "光猫 + 厅里的小米 BE6500 Pro",
+                        "两样都断电 30 秒再通电，等 2 分钟完全启动后再测。",
+                        "如果重连也拿不到 IPv4，说明路由器的 DHCPv4 服务可能卡住，重启通常能恢复。"
+                    )
+                )
+            } else {
+                r.actions.add(
+                    Action(
+                        "重启光猫和主路由", "光猫 + 厅里的小米 BE6500 Pro",
+                        "两样都断电 30 秒再通电，等 2 分钟完全启动后再测。",
+                        "DHCP 分配卡死时，重启通常能恢复。"
+                    )
+                )
+                r.actions.add(
+                    Action(
+                        "检查 DHCP 是否冲突或地址池太小", "光猫 / 小米 Wi-Fi App",
+                        "确保光猫和主路由里只有一个在分配 IP；路由器的 DHCP 地址池至少留 50 个地址；顺便看看家里有没有另一个路由器也开着 DHCP。",
+                        "两个 DHCP 服务器或地址池耗尽，会让设备间歇性拿不到地址，iPad 尤其容易出现「长时间上不了网」。"
+                    )
+                )
+            }
         }
 
         if (rssi < weakCut) {
@@ -1060,9 +1101,12 @@ object Diagnosis {
         val monitor = s.monitor
 
         // 1. 手机 ↔ 路由器
-        val dhcpBroken = net == null || net.ip.isEmpty() || net.ip.startsWith("169.254.") || net.gateway.isEmpty()
+        val ipv4Missing = net != null && (net.ip.isEmpty() || net.ip.startsWith("169.254."))
+        val ipv6Only = ipv4Missing && net?.ipv6?.isNotEmpty() == true
+        val dhcpBroken = net == null || ipv4Missing || net.gateway.isEmpty()
         val gwDownEvents = monitor?.events?.count { it.gatewayDown } ?: 0
         val l1: LayerCheck = when {
+            ipv6Only -> LayerCheck("手机 ↔ 路由器", Level.BAD, true, "只有 IPv6，未拿到 IPv4（DHCPv4 未完成）")
             dhcpBroken -> LayerCheck("手机 ↔ 路由器", Level.BAD, true, "没拿到 IP / 网关")
             rssi < weakCut - 6 -> LayerCheck("手机 ↔ 路由器", Level.BAD, true, "信号 ${rssi}dBm 过弱")
             gw != null && (gw.lossPct >= 30 || gw.avgMs > 150) ->
@@ -1237,9 +1281,16 @@ object Diagnosis {
         }
         s.net?.let { n ->
             val dnsText = n.dns.joinToString("，").ifEmpty { "无" }
-            sb.append("地址：${n.ip.ifEmpty { "-" }}/${n.prefixLength} → 网关 ${n.gateway.ifEmpty { "-" }}，DNS $dnsText，MTU ${n.mtu}\n")
+            val ipv4Missing = n.ip.isEmpty() || n.ip.startsWith("169.254.")
+            val ipv6Only = ipv4Missing && n.ipv6.isNotEmpty()
+            if (ipv6Only) {
+                sb.append("地址：只有 IPv6，未获取到 IPv4 地址（DHCPv4 未完成）→ IPv4 网关 -，DNS $dnsText，MTU ${n.mtu}\n")
+            } else {
+                sb.append("地址：${n.ip.ifEmpty { "-" }}/${n.prefixLength} → 网关 ${n.gateway.ifEmpty { "-" }}，DNS $dnsText，MTU ${n.mtu}\n")
+            }
             val v6Text = if (n.ipv6.isEmpty()) "未分配" else n.ipv6.joinToString("，")
-            sb.append("IPv6 地址：$v6Text\n")
+            val v6Gw = if (n.ipv6Gateway.isNotEmpty()) "（默认网关 ${n.ipv6Gateway}）" else ""
+            sb.append("IPv6 地址：$v6Text$v6Gw\n")
             val flags = buildString {
                 if (n.httpProxy.isNotEmpty()) append("，HTTP 代理 ${n.httpProxy}")
                 if (n.vpn) append("，VPN 已启用")

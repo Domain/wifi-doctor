@@ -460,6 +460,14 @@ class MainActivity : Activity() {
             ).apply { setPadding(0, dp(5), 0, 0) }
         )
         val validated = n?.validated == true
+        // 有 IPv6 但没拿到 IPv4（DHCPv4 未完成）：系统可能仍显示已连接，这里单独提示
+        val ipv6Only = n != null && (n.ip.isEmpty() || n.ip.startsWith("169.254.")) && n.ipv6.isNotEmpty()
+        val okText = when {
+            ipv6Only -> "只有 IPv6，未拿到 IPv4 地址"
+            validated -> "系统判定可上网"
+            else -> "系统判定可能无法上网"
+        }
+        val okGood = validated && !ipv6Only
         val okPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -467,15 +475,15 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(5), dp(10), dp(5))
         }
         val okIcon = ImageView(this).apply {
-            setImageResource(if (validated) R.drawable.ic_check else R.drawable.ic_alert)
-            setColorFilter(if (validated) Palette.MINT else 0xFFFFD58A.toInt())
+            setImageResource(if (okGood) R.drawable.ic_check else R.drawable.ic_alert)
+            setColorFilter(if (okGood) Palette.MINT else 0xFFFFD58A.toInt())
         }
         okPill.addView(okIcon, LinearLayout.LayoutParams(dp(11), dp(11)))
         okPill.addView(
             tv(
-                if (validated) "系统判定可上网" else "系统判定可能无法上网",
+                okText,
                 10.5f,
-                if (validated) white(0.92f) else 0xFFFFE2B0.toInt(),
+                if (okGood) white(0.92f) else 0xFFFFE2B0.toInt(),
                 medium = true
             ).apply { setPadding(dp(5), 0, 0, 0) }
         )
