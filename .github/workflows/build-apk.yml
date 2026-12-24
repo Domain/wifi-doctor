@@ -110,7 +110,14 @@ jobs:
             echo "没有需要提交的变更"
           else
             git commit -m "chore: 发布 WiFi 医生 ${VERSION_NAME} [skip ci]"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            # 构建期间 main 可能又有了新提交（例如合并/文档），先变基再推，避免 non-fast-forward 失败
+            for i in 1 2 3; do
+              if git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                break
+              fi
+              echo "回写版本清单重试 $i/3"
+              sleep 3
+            done
           fi
 
       - name: 上传构建产物
